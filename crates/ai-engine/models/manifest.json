@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "updated": "2026-12-07",
+  "models": [
+    {
+      "id": "qwen2.5-3b-instruct-q4_k_m",
+      "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
+      "parameters": "3B",
+      "quantization": "Q4_K_M",
+      "context_tokens": 32768,
+      "license": "Apache-2.0",
+      "languages": ["en", "ar", "zh", "fr", "de", "es", "ja", "ko", "ru"],
+      "sha256": null,
+      "bytes": null,
+      "notes": "Default recommendation for a 4 GB laptop. Weights are downloaded by the operator from the publisher, never shipped with DeviceLab. Hash is null until an operator pins a file they trust."
+    },
+    {
+      "id": "qwen2.5-1.5b-instruct-q4_k_m",
+      "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+      "parameters": "1.5B",
+      "quantization": "Q4_K_M",
+      "context_tokens": 32768,
+      "license": "Apache-2.0",
+      "languages": ["en", "ar", "zh", "fr", "de", "es"],
+      "sha256": null,
+      "bytes": null,
+      "notes": "Low-memory fallback for 2 GB hosts. Lower prose quality; validation rules still apply."
+    },
+    {
+      "id": "gemma-2-2b-it-q4_k_m",
+      "file": "gemma-2-2b-it-q4_k_m.gguf",
+      "parameters": "2B",
+      "quantization": "Q4_K_M",
+      "context_tokens": 8192,
+      "license": "Gemma Terms of Use",
+      "languages": ["en", "ar", "fr", "de", "es"],
+      "sha256": null,
+      "bytes": null,
+      "notes": "Optional alternative. Its licence is not Apache-2.0, so it is never bundled or downloaded automatically."
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+[workspace]
+resolver = "3"
+members = [
+    "apps/cli",
+    "crates/common",
+    "crates/hardware-abstraction",
+    "crates/diagnostic-core",
+    "crates/orchestrator",
+    "crates/benchmark-engine",
+    "crates/scoring-engine",
+    "crates/evidence-engine",
+    "crates/intelligence-engine",
+    "crates/reporting-engine",
+    "crates/database",
+    "crates/security",
+    "crates/plugin-api",
+    "crates/i18n",
+    "crates/ai-engine",
+    "crates/api-server",
+    "crates/update-engine",
+    "adapters/linux",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.88"
+license = "Apache-2.0"
+authors = ["ZeidexSoft"]
+homepage = "https://zeidexsoft.com"
+repository = "https://zeidexsoft.com"
+# Device identity shown in --version, reports and the About screen.
+[workspace.metadata.devicelab]
+product = "DeviceLab"
+developer = "ZeidexSoft"
+website = "https://zeidexsoft.com"
+
+[workspace.dependencies]
+devicelab-common = { path = "crates/common", version = "0.2.0" }
+devicelab-hal = { path = "crates/hardware-abstraction", version = "0.2.0" }
+devicelab-adapter-linux = { path = "adapters/linux", version = "0.2.0" }
+devicelab-diagnostic-core = { path = "crates/diagnostic-core", version = "0.2.0" }
+devicelab-orchestrator = { path = "crates/orchestrator", version = "0.2.0" }
+devicelab-benchmark-engine = { path = "crates/benchmark-engine", version = "0.2.0" }
+devicelab-scoring-engine = { path = "crates/scoring-engine", version = "0.2.0" }
+devicelab-evidence-engine = { path = "crates/evidence-engine", version = "0.2.0" }
+devicelab-intelligence-engine = { path = "crates/intelligence-engine", version = "0.2.0" }
+devicelab-reporting-engine = { path = "crates/reporting-engine", version = "0.2.0" }
+devicelab-database = { path = "crates/database", version = "0.2.0" }
+devicelab-security = { path = "crates/security", version = "0.2.0" }
+devicelab-plugin-api = { path = "crates/plugin-api", version = "0.2.0" }
+devicelab-i18n = { path = "crates/i18n", version = "0.2.0" }
+devicelab-ai-engine = { path = "crates/ai-engine", version = "0.2.0" }
+devicelab-api-server = { path = "crates/api-server", version = "0.2.0" }
+devicelab-update-engine = { path = "crates/update-engine", version = "0.2.0" }
+
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+ed25519-dalek = "2"
+fluent-bundle = "0.16"
+fluent-syntax = "0.12"
+futures = "0.3"
+printpdf = { version = "0.8", default-features = false, features = ["png"] }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+rust_xlsxwriter = "0.80"
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "net", "signal", "process"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tower-http = { version = "0.6", default-features = false, features = ["compression-gzip"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unic-langid = "0.9"
+unicode-bidi = "0.3"
+unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# `pedantic` is advisory by design. The blanket group is not enabled because
+# lints such as `doc_markdown` fire on ordinary prose and would train
+# contributors to ignore lint output. Only pedantic lints that catch real
+# defects are enabled individually below.
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+codegen-units = 1
+
+[profile.dev]
+# Debug builds stay fast to link on the 3-core reference host; tests are the
+# gate, not debug assertions.
+debug = 1

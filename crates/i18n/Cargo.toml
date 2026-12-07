@@ -1,0 +1,20 @@
+[package]
+name = "devicelab-i18n"
+description = "Fluent-based localisation with RTL metadata and coverage checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+fluent-bundle.workspace = true
+fluent-syntax.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+unic-langid.workspace = true
+
+[lints]
+workspace = true

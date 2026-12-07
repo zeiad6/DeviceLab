@@ -1,0 +1,21 @@
+[package]
+name = "devicelab-orchestrator"
+description = "Schedules diagnostic tests, enforces timeouts and thermal safety limits"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+chrono.workspace = true
+devicelab-common.workspace = true
+devicelab-diagnostic-core.workspace = true
+devicelab-hal.workspace = true
+futures.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+
+[lints]
+workspace = true

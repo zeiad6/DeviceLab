@@ -1,0 +1,30 @@
+DeviceLab
+Copyright 2026 ZeidexSoft
+https://zeidexsoft.com
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full licence text and COPYRIGHT for the
+copyright notice.
+
+Third-party components
+----------------------
+DeviceLab links against open-source Rust crates listed in Cargo.lock.
+Each crate keeps its own licence; the allowed set is enforced by
+`cargo deny check` using deny.toml. A generated inventory, with the
+licence reported by each crate, is written to:
+
+    devicelab licenses --format text
+
+and can be regenerated at any time from the locked dependency graph.
+No third-party code is relicensed by this project, and nothing in this
+NOTICE claims ownership of it.
+
+Bundled assets
+--------------
+The visual identity (logo, application icon, colour tokens and the
+screenshots under docs/assets) is original work created for DeviceLab
+and is not covered by the source-code licence for the purpose of
+trademark use. See TRADEMARKS.md.
+
+Fonts loaded by the desktop UI are resolved from the operating system.
+DeviceLab does not redistribute font binaries.

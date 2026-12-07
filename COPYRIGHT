@@ -1,0 +1,28 @@
+DeviceLab — copyright and project identity
+==========================================
+
+Copyright 2026 ZeidexSoft. All rights reserved.
+
+Project      DeviceLab
+Developer    ZeidexSoft
+Website      https://zeidexsoft.com
+Licence      Apache License 2.0 (see LICENSE)
+
+The source code is open source. You may use, modify, redistribute and
+sell software built from it, including commercially, under the terms of
+the Apache License 2.0. Section 4 of that licence requires you to keep
+this copyright notice and the NOTICE file in redistributions.
+
+What is not granted by the source licence
+-----------------------------------------
+* The names "DeviceLab" and "ZeidexSoft", the DeviceLab logo and the
+  visual identity are trademarks of ZeidexSoft. The Apache License 2.0
+  grants no trademark rights (section 6). See TRADEMARKS.md for the
+  uses that are allowed without written permission.
+* No patent licence beyond the express grant in section 3 of the
+  Apache License 2.0 is implied. See docs/INVENTION_DISCLOSURE.md.
+* Third-party crates, models and assets remain under their own
+  licences. This project does not relicense them.
+
+If you distribute a modified build, state clearly that it is modified
+and that it is not an official ZeidexSoft release.

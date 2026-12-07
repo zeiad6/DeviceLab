@@ -1,0 +1,135 @@
+# Security audit (internal)
+
+Date: 2026-12-07. Target: release `0.2.0`. This is a source-level review by the
+project author. It is **not** an independent penetration test, and no third
+party has reviewed this code.
+
+## Scope
+
+In scope:
+
+- the CLI and its file outputs;
+- the local HTTP console and its embedded SPA;
+- SQLite persistence and the audit chain;
+- report and update integrity;
+- plugin signature verification;
+- the optional AI composition path;
+- dependency and CI posture.
+
+Out of scope: the operating system, the Rust toolchain, llama.cpp or any model
+server the operator runs, network infrastructure, and physical security.
+
+## Assets and trust boundaries
+
+| Asset | Boundary |
+|---|---|
+| Report contents (hardware identity, findings) | local files; shared only by the operator |
+| SQLite database | local file; OS permissions only |
+| Report fingerprint and evidence chain | integrity within one file set |
+| Update manifest and artifacts | untrusted until an Ed25519 signature verifies |
+| Plugin manifest and entrypoint | untrusted until signature, hash and API version verify |
+| Console API | loopback only; no authentication |
+| AI evidence package | leaves the process only when a model endpoint is configured |
+
+The tool is local-first. There is no server component that listens on a public
+interface, no telemetry, and no automatic upload.
+
+## Method
+
+1. Read every public entry point (CLI commands, HTTP handlers, file readers).
+2. Trace untrusted input: paths, report files, manifests, signatures, HTTP
+   query/path parameters, localisation codes.
+3. Check the corresponding tests and add tests where a claim had none (the
+   update verifier and the same-length artifact tamper case were added in this
+   cycle).
+4. Run the workspace suite and the operational update demo.
+5. Record every failure encountered in the error memory database.
+
+Limits of the method: no fuzzing, no taint analysis tool, no dynamic
+instrumentation, no attempt to exploit a running service.
+
+## Controls in place
+
+| Control | Implementation | Evidence |
+|---|---|---|
+| Path traversal prevention | lexical `safe_join` + canonical `safe_join_existing` | 9 security tests |
+| HTTP report path confinement | canonicalise root and file, require `starts_with(root)` | api-server tests |
+| Filename sanitisation | `sanitize_filename` | security tests |
+| Serial/MAC redaction | `redact_serial` before DB insert; MAC never collected | CLI e2e test asserts `****` |
+| SQL injection | rusqlite parameter binding; the one interpolated table name is checked against a fixed allow-list | code review, DB tests including `devices; DROP TABLE devices` |
+| XSS in reports | HTML/CSV escaping with tests | reporting tests |
+| Browser hardening | CSP, `nosniff`, `no-referrer`, `X-Frame-Options: DENY`, `no-store` on downloads | middleware in api-server |
+| Loopback binding | CLI refuses a non-loopback `--bind` | `serve` guard |
+| Evidence integrity | SHA-256 per payload, hash chain | evidence tests |
+| Report integrity | canonical-JSON fingerprint + `verify` | CLI tamper test |
+| Audit trail | hash-chained `audit_logs` | DB test |
+| Plugin trust | Ed25519, API version, entrypoint hash | 8 plugin tests |
+| Update trust | signature before parse, SHA-256 + length, HTTPS-only, channel gating | 12 update tests + OpenSSL demo |
+| Fail-closed updates | no pinned key → exit 2, no silent acceptance | CLI test |
+| Memory safety | `unsafe_code = "forbid"` workspace lint | `Cargo.toml` |
+| Dependency policy | `deny.toml` (advisories, licences, sources, wildcards) | configured; `cargo-deny` not installed on this host |
+| No secrets in the repository | no key material; trust root is `null`; secret-scan workflow | `trust.json`, workflow |
+
+## Findings
+
+Severity reflects impact in the intended local, single-operator deployment.
+
+| # | Finding | Severity | Status |
+|---|---|---|---|
+| F1 | CSP allows `'unsafe-inline'` for scripts and styles because the UI is one inline HTML file. | Low | Accepted for now; a nonce or external bundle would remove it |
+| F2 | Loopback enforcement lives in the CLI `serve` guard, not in `api_server::serve` itself. A library caller could bind `0.0.0.0`. | Low | Documented; a library-level check is on the backlog |
+| F3 | The console has no authentication. | Informational | By design for a read-only loopback tool; must not be exposed |
+| F4 | A report HTML file served with `Content-Disposition: inline` shares the console origin. A malicious file placed in the reports directory could run inline script under the CSP. | Low | The reports directory is operator-controlled; CSP limits exfiltration to same-origin read-only APIs. Serving reports with `attachment` or a separate origin would remove it |
+| F5 | Database and reports are not encrypted at rest. | Medium | Accepted; rely on OS permissions or full-disk encryption. No SQLCipher integration |
+| F6 | Report fingerprints detect edits but not forgery: anyone who rewrites the whole report can recompute them. | Medium | Accepted; publisher signing is a separate, unimplemented feature. The update verifier does not sign reports |
+| F7 | The AI path can send the evidence package to any configured endpoint. | Medium | Operator-controlled and documented; default is localhost; `--no-model` avoids all egress. No allow-list of endpoints |
+| F8 | Update manifests can be replayed: there is no signed expiry or monotonic counter. | Low | An old signed manifest can hide a newer release but cannot force an install; `check` never downgrades |
+| F9 | No secret scanning had run in CI at review time. | Low | Workflow added in this cycle; first run pending |
+| F10 | Plugins are verified but never executed, so there is no sandbox to assess. | Informational | Execution is not implemented; nothing to exploit |
+| F11 | `cargo-deny` is configured but was not installed on this host, so the advisory database was not queried locally. | Low | CI job exists; result must be observed before calling dependencies audited |
+| F12 | Console responses are gzip-compressed; a future page reflecting secrets could enable compression side channels. | Informational | No secrets are rendered; local-only service |
+
+No critical or high findings were identified in this review. That is not a
+guarantee: the review was not adversarial beyond the author's own attempts.
+
+## Threat model summary
+
+| Threat | Result |
+|---|---|
+| Malicious report opened in a browser | HTML is escaped on generation; a hand-crafted HTML report is a local file and outside the generator's control |
+| Malicious manifest or artifact | signature and hash checks; fail closed without a key |
+| Malicious plugin | signature, hash and API version checked; not executed |
+| Local attacker reading the database | possible with file access; no encryption (F5) |
+| Local attacker on loopback | can read the read-only console (F3) |
+| Remote attacker | no listening public interface; console refuses non-loopback bind (F2 caveat) |
+| Prompt injection through report strings | model has no tools and cannot change deterministic fields; ids and percentages validated |
+| Supply-chain compromise | pinned lockfile, `deny.toml`, `--locked` builds; no SBOM artifact yet |
+| Stolen release key | defeats update verification; custody is procedural (see `docs/UPDATE_SYSTEM.md`) |
+
+## Recommendations, in order
+
+1. Add a nonce-based CSP and move the UI to an external bundle (F1).
+2. Enforce loopback inside `api_server::serve`, not only the CLI (F2).
+3. Serve report files as `attachment`, or from a separate origin (F4).
+4. Produce an SBOM and run `cargo-deny`/`cargo-audit` with an observed result
+   (F11); add the secret-scan run to the first CI observation (F9).
+5. Decide on encryption at rest: document OS-level guidance or integrate
+   SQLCipher (F5).
+6. If reports leave the machine, add publisher signing (F6); until then the
+   fingerprint is integrity, not authenticity.
+7. Add a signed expiry or version floor to update manifests (F8).
+8. Commission an independent review before a 1.0 release.
+
+## Reproduction
+
+```bash
+cargo test --workspace
+cargo test -p devicelab-security
+cargo test -p devicelab-update-engine
+cargo test -p devicelab-api-server
+cargo run -p devicelab-cli -- update trust
+```
+
+The update demo used a throwaway OpenSSL key; the same-length tamper case
+returned exit 3 with a hash mismatch. No real device data was used in this
+audit.

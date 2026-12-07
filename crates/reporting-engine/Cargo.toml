@@ -1,0 +1,29 @@
+[package]
+name = "devicelab-reporting-engine"
+description = "Signed-fingerprint reports in JSON, CSV and HTML with QR verification"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+devicelab-common.workspace = true
+devicelab-evidence-engine.workspace = true
+devicelab-hal.workspace = true
+devicelab-intelligence-engine.workspace = true
+devicelab-scoring-engine.workspace = true
+chrono.workspace = true
+printpdf.workspace = true
+qrcode.workspace = true
+rust_xlsxwriter.workspace = true
+devicelab-i18n.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

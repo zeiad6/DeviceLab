@@ -1,0 +1,15 @@
+[package]
+name = "devicelab-security"
+description = "Path-traversal prevention, filename sanitisation and personal-data redaction"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,46 @@
+name: AI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  offline:
+    name: Evidence grounding without a model
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Crate tests
+        run: cargo test -p devicelab-ai-engine
+      - name: Model manifest parses
+        run: |
+          cargo run -q -p devicelab-cli -- ai models --json \
+            | python3 -c 'import json,sys; data=json.load(sys.stdin); assert len(data) >= 3, data'
+      - name: Deterministic Arabic narrative, no model endpoint
+        run: |
+          cargo run -q -p devicelab-cli -- run \
+            --simulate healthy-laptop --mode standard \
+            --out target/ai-reports --format json
+          report=$(ls target/ai-reports/*.json | head -1)
+          cargo run -q -p devicelab-cli -- ai compose "$report" \
+            --locale ar --no-model --out target/ai-reports/narrative.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          narrative = json.loads(Path("target/ai-reports/narrative.json").read_text(encoding="utf-8"))
+          assert narrative["locale"] == "ar"
+          assert narrative["source"] == "deterministic_fallback"
+          assert narrative["sections"], narrative
+          arabic = any("\u0600" <= ch <= "\u06ff" for ch in narrative["headline"])
+          assert arabic, narrative["headline"]
+          print("Arabic fallback narrative validated:", narrative["headline"][:60])
+          PY

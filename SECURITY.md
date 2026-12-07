@@ -1,0 +1,56 @@
+# Security policy
+
+## What DeviceLab collects
+
+Nothing leaves the machine. There is no telemetry, no hidden upload and no
+automatic online lookup. The engine reads procfs/sysfs/DMI and writes reports
+and a local SQLite database where you ask it to.
+
+- Serial numbers are redacted (`****` + last four characters) before the
+  database insert.
+- MAC addresses are never collected by the Linux adapter.
+- Evidence payloads are stored locally with a SHA-256 hash.
+- A report may still contain identifying hardware strings; review it before
+  sharing.
+
+## Controls implemented in 0.2.0
+
+| Control | Implementation |
+|---|---|
+| Path traversal prevention | `devicelab-security::safe_join` / `safe_join_existing` (lexical + canonical check) |
+| Output filename sanitisation | `sanitize_filename` |
+| Personal data reduction | `redact_serial`, `redact_mac`; CLI redacts before DB insert |
+| Input validation | strict parsers return `None`/error instead of guessing |
+| Privilege | built-in tests are read-only and require no root |
+| Evidence integrity | SHA-256 per payload + hash chain |
+| Report integrity | SHA-256 fingerprint over canonical JSON + `verify` |
+| Audit trail | hash-chained `audit_logs` |
+| Plugin trust | Ed25519 signature, API check, entrypoint hash, local trust store |
+| Update trust | Ed25519 signature verified over manifest bytes before parsing; SHA-256 and byte length on artifacts; channel and `minimum_from` floors; fail closed with no pinned key |
+| Console hardening | loopback-only in the CLI; CSP, `nosniff`, `no-referrer`, `X-Frame-Options: DENY`, `no-store` on downloads; no authentication, so it must not be exposed |
+| Dependency audit | `cargo-deny` configuration and CI job |
+| Secret scan | TruffleHog verified-only workflow |
+| No unsafe code | workspace lint `unsafe_code = "forbid"` |
+
+## Known gaps
+
+- The database and reports are not encrypted at rest. Use OS permissions or
+  full-disk encryption.
+- Plugin execution is not implemented, so there is no sandbox to review yet.
+- The update trust root has no pinned production key, so update verification
+  fails closed until the owner pins one. No downloader or installer exists.
+- Releases are not signed; do not treat a binary from an unknown source as
+  authentic. `SHA256SUMS` is a checksum, not a signature.
+- The evidence and audit chains detect silent local edits, not an attacker who
+  rewrites every hash. Publisher signing is a later phase.
+- The internal security review is not an independent penetration test.
+- There is no independent security audit yet.
+
+## Reporting a vulnerability
+
+Open a private security advisory on the repository, or email the maintainers
+listed in `Cargo.toml`. Include the version, platform and a minimal
+reproduction. Do not include personal data from real devices. Do not open a
+public issue before a fix is available.
+
+Target response: acknowledgement within 7 days, assessment within 30 days.

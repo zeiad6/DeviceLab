@@ -1,0 +1,16 @@
+[package]
+name = "devicelab-scoring-engine"
+description = "Component and overall health scoring with coverage and confidence separation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+devicelab-common.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

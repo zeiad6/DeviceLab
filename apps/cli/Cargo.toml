@@ -1,0 +1,49 @@
+[package]
+name = "devicelab-cli"
+description = "DeviceLab command line interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "devicelab"
+path = "src/main.rs"
+
+[dependencies]
+devicelab-common.workspace = true
+devicelab-hal.workspace = true
+devicelab-adapter-linux.workspace = true
+devicelab-diagnostic-core.workspace = true
+devicelab-orchestrator.workspace = true
+devicelab-benchmark-engine.workspace = true
+devicelab-i18n.workspace = true
+devicelab-scoring-engine.workspace = true
+devicelab-evidence-engine.workspace = true
+devicelab-intelligence-engine.workspace = true
+devicelab-reporting-engine.workspace = true
+devicelab-database.workspace = true
+devicelab-security.workspace = true
+devicelab-plugin-api.workspace = true
+devicelab-ai-engine.workspace = true
+devicelab-api-server.workspace = true
+devicelab-update-engine.workspace = true
+clap.workspace = true
+reqwest.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+semver.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+ed25519-dalek.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

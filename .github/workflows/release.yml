@@ -1,0 +1,97 @@
+name: Release build
+
+# Manual only. This workflow builds and checksums artifacts; it does not
+# publish, create a release, or sign anything. Attaching the artifacts to a
+# release is a human decision made after the owner reviews the run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version being built (for artifact naming, e.g. 0.2.0)"
+        required: true
+        default: "0.2.0"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build linux-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked -p devicelab-cli --bin devicelab --target ${{ matrix.target }}
+
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          binary="target/${{ matrix.target }}/release/devicelab"
+          "$binary" --version
+          "$binary" run --simulate healthy-laptop --mode standard \
+            --out target/smoke --format json --format pdf --format xlsx \
+            --db target/smoke/devicelab.db
+          report=$(ls target/smoke/*.json | head -1)
+          "$binary" verify "$report"
+          test "$(find target/smoke -name '*.pdf' | wc -l)" -eq 1
+          test "$(find target/smoke -name '*.xlsx' | wc -l)" -eq 1
+
+      - name: Assemble artifact
+        run: |
+          set -euo pipefail
+          version="${{ inputs.version }}"
+          directory="devicelab-${version}-linux-${{ matrix.arch }}"
+          mkdir -p "target/dist/${directory}"
+          cp "target/${{ matrix.target }}/release/devicelab" "target/dist/${directory}/"
+          cp LICENSE NOTICE COPYRIGHT TRADEMARKS.md README.md "target/dist/${directory}/"
+          tar -C target/dist -czf "target/dist/${directory}.tar.gz" "${directory}"
+          cd target/dist
+          sha256sum "${directory}.tar.gz" > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: devicelab-linux-${{ matrix.arch }}
+          path: |
+            target/dist/*.tar.gz
+            target/dist/SHA256SUMS
+          if-no-files-found: error
+
+  notice:
+    name: Artifact notice
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: State what these artifacts are
+        run: |
+          {
+            echo "## Unsigned artifacts"
+            echo ""
+            echo "These tarballs are build outputs, not a release."
+            echo ""
+            echo "- No Ed25519 manifest signature was produced."
+            echo "- No release key exists in this repository."
+            echo "- \`SHA256SUMS\` is a checksum, not a signature."
+            echo "- Publishing requires owner approval and an offline signing step."
+            echo ""
+            echo "See \`docs/PACKAGING_AND_DISTRIBUTION.md\` and \`docs/UPDATE_SYSTEM.md\`."
+          } >> "$GITHUB_STEP_SUMMARY"

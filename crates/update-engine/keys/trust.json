@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "key_id": "devicelab-official-2026",
+  "public_key": null,
+  "notes": "No official release key exists yet. DeviceLab ships no signing key and no private key material. Until the project owner generates a key offline and pins its public half here, `devicelab update` requires an explicit --key for private or self-hosted channels, and the official channel stays disabled."
+}
