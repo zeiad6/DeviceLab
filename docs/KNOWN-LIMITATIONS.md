@@ -101,10 +101,11 @@ known gap in `0.2.0`.
 
 ## Localisation
 
-33. **13 of 16 locales are 29.0% complete.** English, Arabic and French have all
-    176 keys; the others have 51 and fall back per key to English. The Language
-    view states this coverage. Machine translation was not shipped as if it were
-    reviewed.
+33. **All 16 locales have full key coverage, but only English and Arabic are
+    reviewed.** The other 14 carry 180/180 keys with `Draft` status: translated,
+    not signed off by a native speaker. `devicelab l10n check` reports coverage
+    and the Language view shows the draft tag, so completeness is never
+    presented as review.
 34. **Locale negotiation covers `zh-Hant` → `zh-TW` only.** No general fallback
     chain beyond base-language resolution is implemented.
 35. **Fluent messages take no arguments.** This avoided placeholder/RTL bugs but

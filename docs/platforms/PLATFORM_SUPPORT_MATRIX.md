@@ -8,7 +8,7 @@ product runs there.
 
 | Platform | Built | Tests run | Real hardware run | Adapter | Honest status |
 |---|---|---|---|---|---|
-| Linux aarch64 (Ubuntu 26.04, PRoot on Android) | Yes, debug + release | Yes, 214 tests | Yes, one containerised device | `adapters/linux` | **Supported, partial data.** PRoot denied `power_supply`, alsa, DRM, `/sys/block`, EDAC and device nodes; those tests reported `NOT_AVAILABLE` with reasons |
+| Linux aarch64 (Ubuntu 26.04, PRoot on Android) | Yes, debug + release | Yes, 215 tests | Yes, one containerised device | `adapters/linux` | **Supported, partial data.** PRoot denied `power_supply`, alsa, DRM, `/sys/block`, EDAC and device nodes; those tests reported `NOT_AVAILABLE` with reasons |
 | Linux aarch64 (non-containerised) | Same binary | Same suite | **No** | `adapters/linux` | Not validated. Expected to expose more interfaces, but this is unproven |
 | Linux x86_64 | No | No | No | `adapters/linux` | Source is portable; `cargo check` for this target was not run here |
 | Windows 10/11 x86_64 | No | No | No | none | **Not supported.** Enum value and report vocabulary exist; no adapter |

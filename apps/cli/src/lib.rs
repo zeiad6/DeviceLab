@@ -1097,12 +1097,12 @@ fn l10n_check(min_percent: f64, as_json: bool) -> Result<i32, CliError> {
         println!("{}", serde_json::to_string_pretty(&rows)?);
     } else {
         println!(
-            "{:<7} {:<18} {:<18} {:<6} {:>4} {:>6} {:>8} {:>7}",
-            "code", "native", "english", "dir", "keys", "trans.", "missing", "percent"
+            "{:<7} {:<18} {:<18} {:<6} {:>4} {:>6} {:>8} {:<8} {:>7}",
+            "code", "native", "english", "dir", "keys", "trans.", "missing", "status", "percent"
         );
         for row in &rows {
             println!(
-                "{:<7} {:<18} {:<18} {:<6} {:>4} {:>6} {:>8} {:>6.1}%",
+                "{:<7} {:<18} {:<18} {:<6} {:>4} {:>6} {:>8} {:<8} {:>6.1}%",
                 row.code,
                 row.native_name,
                 row.english_name,
@@ -1113,6 +1113,11 @@ fn l10n_check(min_percent: f64, as_json: bool) -> Result<i32, CliError> {
                 row.canonical,
                 row.translated,
                 row.missing,
+                match row.status {
+                    devicelab_i18n::ReviewStatus::Reviewed => "reviewed",
+                    devicelab_i18n::ReviewStatus::Draft => "draft",
+                    devicelab_i18n::ReviewStatus::Partial => "partial",
+                },
                 row.percent
             );
             if !row.unknown_keys.is_empty() {

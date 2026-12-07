@@ -16,12 +16,12 @@ Measured on 2026-12-07, aarch64 Ubuntu 26.04 (PRoot), Rust 1.99.1:
 |---|---|
 | Output | `target/release/devicelab` |
 | Version | `devicelab 0.2.0` |
-| Size | 10,311,504 bytes (~9.8 MiB) |
+| Size | 10,377,040 bytes (~9.9 MiB) |
 | Format | ELF 64-bit LSB PIE, ARM aarch64 |
 | Symbols | stripped |
 | Linkage | dynamic: `libc`, `libm`, `libgcc_s`, loader `/lib/ld-linux-aarch64.so.1` |
 | Build time | 10m 03s for the first clean 0.2.0 build on 3 cores; incremental rebuilds are 1–2 minutes |
-| SHA-256 of this local build | `2641751979d59882b791cc51bf03750eab8c45ba01cb5ebe435402c97fb0dd7b` |
+| SHA-256 of this local build | `fdd9158292039f68273f41ae26b6e54964f89307b47e839a78daa6521340c5ab` |
 
 That hash identifies one local build. It is **not** a published checksum and
 must not be used to authenticate a download.

@@ -245,7 +245,7 @@ only the SHA-256 comparison caught it.
 
 `apps/cli` adds 6 tests: scriptable exit codes, channel gating, blocked jump,
 tamper rejection, missing pinned key, artifact match and same-length tamper,
-and the trust command. Workspace total: **214 tests, 0 failed**.
+and the trust command. Workspace total: **215 tests, 0 failed**.
 
 ## Non-goals
 

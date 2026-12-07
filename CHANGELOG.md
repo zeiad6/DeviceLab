@@ -24,10 +24,10 @@ distributed releases.
 - **Operator console** (`crates/api-server`): read-only SPA over eight JSON
   endpoints, dark/light themes, RTL Arabic, French and 16-locale selector,
   reduced-motion support and loopback-only serving via `devicelab serve`.
-- **Localisation engine** (`crates/i18n`, Fluent): 176 message keys across 16
-  locales; English, Arabic and French complete; the other 13 at 51/176 keys
-  with per-key English fallback. `devicelab l10n` reports coverage and exits
-  non-zero below the requested floor.
+- **Localisation engine** (`crates/i18n`, Fluent): 180 message keys across 16
+  locales, all at full key coverage; English and Arabic reviewed, the other 14
+  marked `Draft` until native review. `devicelab l10n` reports coverage and
+  exits non-zero below the requested floor.
 - **Evidence-grounded AI narratives** (`crates/ai-engine`): a closed evidence
   package, strict JSON schema, id and percentage allow-lists, repair-verdict
   equality, one repair attempt, and a deterministic rule-based fallback when
@@ -42,7 +42,7 @@ distributed releases.
   `smartctl --json` storage health, bounded thermal load and richer inventory.
 - **Accessibility and UI evidence**: measured WCAG contrast for every token,
   focus-visible rings, `aria-current`, `<bdi>` isolation, logical properties
-  for RTL, and nine real screenshots under `docs/assets/screenshots/`.
+  for RTL, and ten real screenshots under `docs/assets/screenshots/`.
 - **Documentation and process**: architecture and dependency audits, test
   strategy, UI audit, AI architecture, security audit, platform support matrix,
   research references, defensive publication, packaging and distribution, a

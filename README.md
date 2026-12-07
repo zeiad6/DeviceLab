@@ -99,7 +99,7 @@ cargo run -p devicelab-cli -- plugins verify manifest.json ./bin/plugin --key <h
 | التحقق | بصمة canonical-JSON + سلسلة أدلة SHA-256، أمر `verify` مستقل |
 | لوحة التحكم | SPA محلية: Dashboard / Reports / Diagnostic centre / Language / About، سمتان، RTL، 16 لغة |
 | القياس | CPU أحادي/متعدد، ذاكرة، كتابة تخزين اختيارية، وسيط وانتشار، حراس معقولية |
-| الترجمة | Fluent، 176 مفتاحاً؛ EN/AR/FR كاملة؛ 13 لغة جزئية 29.0% مع fallback لكل مفتاح |
+| الترجمة | Fluent، 180 مفتاحاً؛ 16 لغة بتغطية 100%؛ EN/AR مراجَعة و14 مسودة بانتظار مراجعة ناطق أصلي |
 | السرد الذكي | حزمة أدلة مغلقة + schema صارم + قائمة سماح للنسب + تحقق من حكم الإصلاح + fallback حتمي |
 | التحديث | Ed25519 على البايتات قبل التحليل، قنوات، `minimum_from`، SHA-256 وطول، فشل مغلق بلا مفتاح |
 | الإضافات | توقيع Ed25519 + إصدار API + hash نقطة الدخول؛ لا تنفيذ |
@@ -149,8 +149,8 @@ cargo build --release --locked -p devicelab-cli --bin devicelab
 المضمّن (`rusqlite` بميزة `bundled`). أدوات اختيارية: Chromium لـ PDF العربي،
 و`smartctl` لصحة التخزين.
 
-قياسات 2026-12-07 على aarch64 Ubuntu 26.04 (PRoot): **214 اختباراً، 0 فشل**؛
-البناء النصي `target/release/devicelab` بحجم 10,311,504 بايت، PIE، stripped،
+قياسات 2026-12-07 على aarch64 Ubuntu 26.04 (PRoot): **215 اختباراً، 0 فشل**؛
+البناء النصي `target/release/devicelab` بحجم 10,377,040 بايت، PIE، stripped،
 يعتمد ديناميكياً على `libc/libm/libgcc_s`. هذه الأرقام محلية وليست وعداً بأن
 البناء يعمل على منصتك.
 

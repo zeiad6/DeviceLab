@@ -474,7 +474,7 @@
     overview: ["nav-dashboard", "dash-subtitle"],
     runs: ["nav-reports", "report-subtitle"],
     catalogue: ["nav-diagnostics", "diag-subtitle"],
-    languages: ["settings-language", "about-attribution"],
+    languages: ["settings-language", "languages-note"],
     about: ["about-title", "app-tagline"],
   };
 
@@ -489,7 +489,7 @@
       overview: "dash-subtitle",
       runs: "report-subtitle",
       catalogue: "diag-subtitle",
-      languages: "about-attribution",
+      languages: "languages-note",
       about: "app-tagline",
     }[view];
     subElement.textContent = t(subtitle, "");
@@ -726,19 +726,25 @@
   }
 
   function viewLanguages() {
+    const statusKey = { reviewed: "languages-status-reviewed", draft: "languages-status-draft", partial: "languages-status-partial" };
+    const statusClass = { reviewed: "pass", draft: "info", partial: "warn" };
     const cards = state.locales.map((locale, index) => {
       const complete = locale.missing === 0 && locale.unknown_keys.length === 0;
+      const status = statusKey[locale.status] ? locale.status : "draft";
       return `<div class="locale reveal" style="--i:${Math.min(index, 10)}">
         <div class="top">
           <span class="native">${esc(locale.native_name)}</span>
           <span class="code">${esc(locale.code)}${locale.direction === "rtl" ? " · RTL" : ""}</span>
+        </div>
+        <div class="meta" style="margin-top:8px">
+          <span class="tag ${statusClass[status]}">${esc(t(statusKey[status]))}</span>
         </div>
         <div class="bar ${complete ? "" : "warn"}" style="margin-top:12px"><i data-bar="${Math.round(locale.percent)}"></i></div>
         <div class="pct"><span>${number(locale.translated)} / ${number(locale.canonical)}</span><span>${number(locale.percent, 1)}%</span></div>
       </div>`;
     }).join("");
     return `
-      <div class="note">${number(state.locales.filter((locale) => locale.missing === 0).length)} / ${number(state.locales.length)} ${esc(t("languages-complete"))} — ${esc(t("about-attribution"))}</div>
+      <div class="note">${number(state.locales.filter((locale) => locale.missing === 0).length)} / ${number(state.locales.length)} ${esc(t("languages-complete"))}</div>
       <div class="locale-grid">${cards}</div>`;
   }
 

@@ -32,6 +32,7 @@ misrepresents the UI.
 | `dashboard-light.png` | Dashboard | light / en |
 | `dashboard-arabic.png` | Dashboard | dark / ar (RTL) |
 | `dashboard-french.png` | Dashboard | light / fr |
+| `dashboard-japanese.png` | Dashboard | dark / ja |
 | `reports-dark.png` | Reports | dark / en |
 | `catalogue-dark.png` | Diagnostic centre | dark / en |
 | `catalogue-arabic.png` | Diagnostic centre | dark / ar (RTL) |
@@ -66,8 +67,8 @@ ever lightened, re-measure it.
 ## Localisation and RTL
 
 - 16 locales in the selector, with native names and direction metadata from the
-  API. English, Arabic and French are complete; the other 13 are partial at
-  29.0% of 176 keys and fall back to English per key.
+  API. All 16 carry the full 180-key set; English and Arabic are marked
+  reviewed and the other 14 as draft until a native speaker signs off.
 - Arabic switches `dir="rtl"` and `lang="ar"`; the layout mirrors because it
   uses logical properties (`inset-inline-start`, `margin-inline-start`,
   `border-start-start-radius`). Uppercase tracking is disabled in RTL, where it

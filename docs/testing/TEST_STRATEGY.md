@@ -22,7 +22,7 @@ not a unit test, and is listed as missing rather than mocked into a pass.
 
 ## Real numbers (2026-12-07)
 
-`cargo test --workspace` → **214 passed, 0 failed** across 19 test binaries.
+`cargo test --workspace` → **215 passed, 0 failed** across 19 test binaries.
 
 | Crate | Tests | Focus |
 |---|---|---|
@@ -65,8 +65,10 @@ runnable examples).
   changing the length; only the hash can catch it, and it does.
 - **Key absence.** With no pinned key the CLI exits 2 with an explanation
   instead of pretending to verify.
-- **Localisation truth.** The coverage command reports 29.0% for incomplete
-  locales and exits 3 under the floor; it does not round up.
+- **Localisation truth.** The coverage command reports real percentages, exits
+  3 under the floor and never rounds up; a synthetic partial catalogue in the
+  i18n tests proves missing keys fall back to English instead of rendering the
+  raw key.
 - **Benchmark plausibility.** The engine rejects physically impossible scores,
   which is how the iteration-counting bug was caught.
 

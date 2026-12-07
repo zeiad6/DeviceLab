@@ -1,9 +1,9 @@
 //! Localisation catalogue for DeviceLab.
 //!
 //! Fluent files under `locales/` are compiled into the binary. The canonical
-//! string set is `en.ftl`; every other locale may legitimately translate only
-//! part of it, and [`Catalogue::coverage`] reports the real number rather than
-//! pretending a partial locale is complete.
+//! string set is `en.ftl`; [`Catalogue::coverage`] measures every locale
+//! against it instead of assuming that a file which parses is complete. A
+//! `Partial` status is therefore a measurement, not a permanent label.
 //!
 //! Translation policy:
 //!
@@ -96,91 +96,91 @@ pub const LOCALES: [Locale; 16] = [
         native_name: "Deutsch",
         english_name: "German",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "es",
         native_name: "Español",
         english_name: "Spanish",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "it",
         native_name: "Italiano",
         english_name: "Italian",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "pt",
         native_name: "Português",
         english_name: "Portuguese",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "zh-CN",
         native_name: "简体中文",
         english_name: "Chinese (Simplified)",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "zh-TW",
         native_name: "繁體中文",
         english_name: "Chinese (Traditional)",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "ja",
         native_name: "日本語",
         english_name: "Japanese",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "ko",
         native_name: "한국어",
         english_name: "Korean",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "ru",
         native_name: "Русский",
         english_name: "Russian",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "tr",
         native_name: "Türkçe",
         english_name: "Turkish",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "hi",
         native_name: "हिन्दी",
         english_name: "Hindi",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "ur",
         native_name: "اردو",
         english_name: "Urdu",
         direction: TextDirection::Rtl,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
     Locale {
         code: "id",
         native_name: "Bahasa Indonesia",
         english_name: "Indonesian",
         direction: TextDirection::Ltr,
-        status: ReviewStatus::Partial,
+        status: ReviewStatus::Draft,
     },
 ];
 
@@ -250,6 +250,7 @@ pub struct Catalogue {
     bundles: BTreeMap<String, FluentBundle<FluentResource>>,
     locales: BTreeMap<String, Locale>,
     canonical: BTreeSet<String>,
+    key_sets: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Catalogue {
@@ -257,75 +258,78 @@ impl Catalogue {
     /// unknown keys, because a catalogue that silently drops a message is
     /// worse than one that refuses to start.
     pub fn load() -> Result<Self, I18nError> {
-        let mut parsed: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
-        for (code, source) in SOURCES {
-            let resource = FluentResource::try_new(source.to_owned()).map_err(|(_, errors)| {
-                I18nError::Syntax {
-                    locale: code.to_owned(),
-                    detail: errors
-                        .into_iter()
-                        .map(|error| error.to_string())
-                        .collect::<Vec<_>>()
-                        .join("; "),
-                }
-            })?;
-            let mut messages = BTreeMap::new();
+        Self::from_sources(&SOURCES)
+    }
+
+    /// Parse a caller-supplied locale set. Production always passes
+    /// [`SOURCES`]; tests use it to exercise partial catalogues without
+    /// shipping a deliberately incomplete locale.
+    fn from_sources(sources: &[(&'static str, &'static str)]) -> Result<Self, I18nError> {
+        let mut parsed: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for (code, source) in sources {
+            let resource =
+                FluentResource::try_new((*source).to_owned()).map_err(|(_, errors)| {
+                    I18nError::Syntax {
+                        locale: (*code).to_owned(),
+                        detail: errors
+                            .into_iter()
+                            .map(|error| error.to_string())
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    }
+                })?;
+            let mut keys = BTreeSet::new();
             for entry in resource.entries() {
                 if let fluent_syntax::ast::Entry::Message(message) = entry {
                     let key = message.id.name.to_owned();
-                    if messages.insert(key.clone(), String::new()).is_some() {
+                    if !keys.insert(key.clone()) {
                         return Err(I18nError::Duplicate {
-                            locale: code.to_owned(),
+                            locale: (*code).to_owned(),
                             key,
                         });
                     }
                 }
             }
-            parsed.insert(code.to_owned(), messages);
+            parsed.insert((*code).to_owned(), keys);
         }
 
         let canonical = parsed
-            .remove(FALLBACK)
-            .ok_or_else(|| I18nError::MissingCanonical(FALLBACK.to_owned()))?
-            .into_keys()
-            .collect::<BTreeSet<_>>();
+            .get(FALLBACK)
+            .cloned()
+            .ok_or_else(|| I18nError::MissingCanonical(FALLBACK.to_owned()))?;
 
         let mut bundles = BTreeMap::new();
         let mut locales = BTreeMap::new();
-        for (code, _) in SOURCES {
-            let source = SOURCES
-                .iter()
-                .find(|(name, _)| *name == code)
-                .map(|(_, source)| *source)
-                .unwrap_or_default();
-            let resource = FluentResource::try_new(source.to_owned()).map_err(|(_, errors)| {
-                I18nError::Syntax {
-                    locale: code.to_owned(),
-                    detail: errors
-                        .into_iter()
-                        .map(|error| error.to_string())
-                        .collect::<Vec<_>>()
-                        .join("; "),
-                }
-            })?;
+        for (code, source) in sources {
+            let resource =
+                FluentResource::try_new((*source).to_owned()).map_err(|(_, errors)| {
+                    I18nError::Syntax {
+                        locale: (*code).to_owned(),
+                        detail: errors
+                            .into_iter()
+                            .map(|error| error.to_string())
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    }
+                })?;
             let langid = LanguageIdentifier::from_str(code)
-                .map_err(|_| I18nError::UnknownLocale(code.to_owned()))?;
+                .map_err(|_| I18nError::UnknownLocale((*code).to_owned()))?;
             let mut bundle = FluentBundle::new(vec![langid]);
             // Overlaps are already rejected; any remaining error (an attribute
             // clash) is still a defect worth surfacing.
             bundle
                 .add_resource(resource)
                 .map_err(|errors| I18nError::Syntax {
-                    locale: code.to_owned(),
+                    locale: (*code).to_owned(),
                     detail: errors
                         .into_iter()
                         .map(|error| error.to_string())
                         .collect::<Vec<_>>()
                         .join("; "),
                 })?;
-            bundles.insert(code.to_owned(), bundle);
-            if let Some(locale) = LOCALES.iter().find(|locale| locale.code == code).copied() {
-                locales.insert(code.to_owned(), locale);
+            bundles.insert((*code).to_owned(), bundle);
+            if let Some(locale) = LOCALES.iter().find(|locale| locale.code == *code).copied() {
+                locales.insert((*code).to_owned(), locale);
             }
         }
 
@@ -333,6 +337,7 @@ impl Catalogue {
             bundles,
             locales,
             canonical,
+            key_sets: parsed,
         };
         catalogue.validate()?;
         Ok(catalogue)
@@ -360,27 +365,7 @@ impl Catalogue {
     /// Message ids present in a locale's source.
     #[must_use]
     pub fn keys(&self, locale: &str) -> BTreeSet<String> {
-        // FluentBundle does not expose its resources, so the key set is
-        // re-derived from the embedded source: cheap, and always in sync.
-        SOURCES
-            .iter()
-            .find(|(code, _)| *code == locale)
-            .map(|(_, source)| {
-                FluentResource::try_new((*source).to_owned())
-                    .map(|resource| {
-                        resource
-                            .entries()
-                            .filter_map(|entry| match entry {
-                                fluent_syntax::ast::Entry::Message(message) => {
-                                    Some(message.id.name.to_owned())
-                                }
-                                _ => None,
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            })
-            .unwrap_or_default()
+        self.key_sets.get(locale).cloned().unwrap_or_default()
     }
 
     /// Translate `key`. Falls back to English, then to the key itself.
@@ -565,22 +550,43 @@ mod tests {
     }
 
     #[test]
-    fn english_and_arabic_are_complete() {
+    fn every_locale_is_complete() {
         let catalogue = catalogue();
-        for code in ["en", "ar", "fr"] {
-            let coverage = catalogue.coverage(code).unwrap();
-            assert!(coverage.is_complete(), "{code} is incomplete: {coverage:?}");
-            assert_eq!(coverage.percent, 100.0);
+        assert_eq!(catalogue.coverage("en").unwrap().canonical, 180);
+        for locale in LOCALES {
+            let coverage = catalogue.coverage(locale.code).unwrap();
+            assert!(
+                coverage.is_complete(),
+                "{} is incomplete: {coverage:?}",
+                locale.code
+            );
+            assert_eq!(coverage.percent, 100.0, "{}", locale.code);
+            assert_eq!(coverage.missing, 0, "{}", locale.code);
+            assert!(coverage.unknown_keys.is_empty(), "{}", locale.code);
+            for key in &catalogue.canonical {
+                assert_ne!(
+                    catalogue.t(locale.code, key),
+                    *key,
+                    "{} rendered the raw key {key}",
+                    locale.code
+                );
+            }
         }
     }
 
     #[test]
     fn partial_locales_report_real_numbers() {
-        let catalogue = catalogue();
+        let sources: [(&str, &str); 2] = [
+            ("en", "alpha = One\nbeta = Two\ngamma = Three\n"),
+            ("ja", "alpha = 一\n"),
+        ];
+        let catalogue = Catalogue::from_sources(&sources).unwrap();
         let coverage = catalogue.coverage("ja").unwrap();
-        assert!(coverage.translated > 0);
-        assert!(coverage.missing > 0);
-        assert!(coverage.percent > 0.0 && coverage.percent < 100.0);
+        assert_eq!(coverage.canonical, 3);
+        assert_eq!(coverage.translated, 1);
+        assert_eq!(coverage.missing, 2);
+        assert!((coverage.percent - 100.0 / 3.0).abs() < 1e-9);
+        assert!(!coverage.is_complete());
         assert!(coverage.unknown_keys.is_empty());
         assert_eq!(coverage.translated + coverage.missing, coverage.canonical);
     }
@@ -619,11 +625,23 @@ mod tests {
 
     #[test]
     fn missing_translation_falls_back_to_english() {
-        let catalogue = catalogue();
-        let key = "settings-privacy-body";
-        let english = catalogue.t("en", key);
-        let japanese = catalogue.t("ja", key);
-        assert_eq!(japanese, english);
+        let sources: [(&str, &str); 2] =
+            [("en", "alpha = One\nbeta = Two\n"), ("ja", "alpha = 一\n")];
+        let catalogue = Catalogue::from_sources(&sources).unwrap();
+        assert_eq!(catalogue.t("ja", "alpha"), "一");
+        assert_eq!(catalogue.t("ja", "beta"), "Two");
+    }
+
+    #[test]
+    fn unknown_keys_are_rejected() {
+        let sources: [(&str, &str); 2] = [
+            ("en", "alpha = One\n"),
+            ("ja", "alpha = 一\nextra = 余分\n"),
+        ];
+        let error = Catalogue::from_sources(&sources)
+            .err()
+            .expect("an unknown key must be rejected");
+        assert!(matches!(error, I18nError::UnknownKey { .. }), "{error:?}");
     }
 
     #[test]

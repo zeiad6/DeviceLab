@@ -24,7 +24,7 @@ Node 22.22.1, Chromium headless available.
 | Intelligence rules | Done | 9 deterministic rules, AR/EN findings |
 | Reporting engine | Done | JSON, HTML (RTL+QR), CSV, native PDF, Chromium PDF preference for shaped scripts, XLSX with five sheets |
 | Report fingerprint | Done | canonical-JSON SHA-256, `verify` command |
-| Localisation | Partial | Fluent engine, 176 keys, 16 locales; EN/AR/FR complete, 13 locales at 51/176 (29.0%) with per-key English fallback |
+| Localisation | Done | Fluent engine, 180 keys, 16 locales at 100% key coverage; EN/AR reviewed, 14 Draft pending native review |
 | Evidence-grounded AI | Partial | closed evidence package, schema, allow-lists, one repair, deterministic fallback; no model weights bundled and no model calls in CI |
 | SQLite database | Partial | 15 tables, v1→v2 migration, run/assessment/report/audit; `users`, `benchmark_records`, `reference_profiles` and `device_components` remain unpopulated by the engine |
 | Security primitives | Done | safe join (lexical + canonical), sanitisation, redaction, audit chain |
@@ -47,13 +47,13 @@ Node 22.22.1, Chromium headless available.
 
 ## Test evidence
 
-- `cargo test --workspace`: **214 passed, 0 failed**, across 19 test binaries;
+- `cargo test --workspace`: **215 passed, 0 failed**, across 19 test binaries;
   doc-tests 0.
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean.
 - `cargo fmt --all -- --check`: clean.
 - Release build: `target/release/devicelab`, version `devicelab 0.2.0`,
-  10,311,504 bytes, aarch64 PIE, stripped, dynamic `libc`/`libm`/`libgcc_s`.
-  Local SHA-256 `2641751979d59882b791cc51bf03750eab8c45ba01cb5ebe435402c97fb0dd7b`
+  10,377,040 bytes, aarch64 PIE, stripped, dynamic `libc`/`libm`/`libgcc_s`.
+  Local SHA-256 `fdd9158292039f68273f41ae26b6e54964f89307b47e839a78daa6521340c5ab`
   — an identifier for one local build, not a published checksum.
 - Release-mode end-to-end: `run --simulate healthy-laptop` produced JSON, HTML,
   PDF (4 pages), XLSX and CSV plus a 118,784-byte database; `verify` returned
@@ -62,7 +62,7 @@ Node 22.22.1, Chromium headless available.
   returned 10 (update available), 0 (up to date) and 11 (blocked by
   `minimum_from`); a matching artifact returned 0; a same-length tamper returned
   3 with a hash mismatch; a build without a pinned key returned 2.
-- Console screenshots: nine real captures from a four-run database, generated
+- Console screenshots: ten real captures from a four-run database, generated
   with forced reduced motion; see [ui/UI_AUDIT.md](ui/UI_AUDIT.md).
 
 The suite covers: error codes, status honesty, HAL simulator profiles, every

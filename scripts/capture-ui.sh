@@ -53,5 +53,6 @@ capture about-dark          "$BASE/?theme=dark#about"
 capture dashboard-arabic    "$BASE/?theme=dark&locale=ar"
 capture catalogue-arabic    "$BASE/?theme=dark&locale=ar#catalogue"
 capture dashboard-french    "$BASE/?theme=light&locale=fr"
+capture dashboard-japanese  "$BASE/?theme=dark&locale=ja"
 
 echo "done: $OUT"
