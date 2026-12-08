@@ -529,7 +529,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "devicelab-adapter-linux"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "devicelab-common",
  "devicelab-hal",
@@ -539,7 +539,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-adapter-macos"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "devicelab-common",
  "devicelab-hal",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-adapter-windows"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "devicelab-common",
  "devicelab-hal",
@@ -557,7 +557,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-ai-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "devicelab-common",
@@ -575,7 +575,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-api-server"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "chrono",
@@ -596,7 +596,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-benchmark-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "devicelab-common",
@@ -611,7 +611,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "clap",
@@ -650,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-common"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "serde",
@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-database"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "devicelab-common",
@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-diagnostic-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -691,7 +691,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-downloader"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures",
  "reqwest",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-evidence-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "devicelab-common",
@@ -715,7 +715,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-hal"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "devicelab-common",
  "serde",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-i18n"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -738,7 +738,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-intelligence-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "devicelab-common",
@@ -748,7 +748,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-orchestrator"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "devicelab-common",
@@ -761,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-plugin-api"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "devicelab-common",
  "ed25519-dalek",
@@ -774,7 +774,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-reporting-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "devicelab-common",
@@ -795,7 +795,7 @@ dependencies = [
 
 [[package]]
 name = "devicelab-scoring-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "devicelab-common",
  "serde",
@@ -803,14 +803,14 @@ dependencies = [
 
 [[package]]
 name = "devicelab-security"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "devicelab-update-engine"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "devicelab-downloader",

@@ -25,7 +25,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -39,26 +39,26 @@ developer = "ZeidexSoft"
 website = "https://zeidexsoft.com"
 
 [workspace.dependencies]
-devicelab-common = { path = "crates/common", version = "0.2.0" }
-devicelab-hal = { path = "crates/hardware-abstraction", version = "0.2.0" }
-devicelab-adapter-linux = { path = "adapters/linux", version = "0.2.0" }
-devicelab-adapter-windows = { path = "adapters/windows", version = "0.2.0" }
-devicelab-adapter-macos = { path = "adapters/macos", version = "0.2.0" }
-devicelab-diagnostic-core = { path = "crates/diagnostic-core", version = "0.2.0" }
-devicelab-orchestrator = { path = "crates/orchestrator", version = "0.2.0" }
-devicelab-benchmark-engine = { path = "crates/benchmark-engine", version = "0.2.0" }
-devicelab-scoring-engine = { path = "crates/scoring-engine", version = "0.2.0" }
-devicelab-evidence-engine = { path = "crates/evidence-engine", version = "0.2.0" }
-devicelab-intelligence-engine = { path = "crates/intelligence-engine", version = "0.2.0" }
-devicelab-reporting-engine = { path = "crates/reporting-engine", version = "0.2.0" }
-devicelab-database = { path = "crates/database", version = "0.2.0" }
-devicelab-security = { path = "crates/security", version = "0.2.0" }
-devicelab-plugin-api = { path = "crates/plugin-api", version = "0.2.0" }
-devicelab-i18n = { path = "crates/i18n", version = "0.2.0" }
-devicelab-ai-engine = { path = "crates/ai-engine", version = "0.2.0" }
-devicelab-downloader = { path = "crates/downloader", version = "0.2.0" }
-devicelab-api-server = { path = "crates/api-server", version = "0.2.0" }
-devicelab-update-engine = { path = "crates/update-engine", version = "0.2.0" }
+devicelab-common = { path = "crates/common", version = "0.3.0" }
+devicelab-hal = { path = "crates/hardware-abstraction", version = "0.3.0" }
+devicelab-adapter-linux = { path = "adapters/linux", version = "0.3.0" }
+devicelab-adapter-windows = { path = "adapters/windows", version = "0.3.0" }
+devicelab-adapter-macos = { path = "adapters/macos", version = "0.3.0" }
+devicelab-diagnostic-core = { path = "crates/diagnostic-core", version = "0.3.0" }
+devicelab-orchestrator = { path = "crates/orchestrator", version = "0.3.0" }
+devicelab-benchmark-engine = { path = "crates/benchmark-engine", version = "0.3.0" }
+devicelab-scoring-engine = { path = "crates/scoring-engine", version = "0.3.0" }
+devicelab-evidence-engine = { path = "crates/evidence-engine", version = "0.3.0" }
+devicelab-intelligence-engine = { path = "crates/intelligence-engine", version = "0.3.0" }
+devicelab-reporting-engine = { path = "crates/reporting-engine", version = "0.3.0" }
+devicelab-database = { path = "crates/database", version = "0.3.0" }
+devicelab-security = { path = "crates/security", version = "0.3.0" }
+devicelab-plugin-api = { path = "crates/plugin-api", version = "0.3.0" }
+devicelab-i18n = { path = "crates/i18n", version = "0.3.0" }
+devicelab-ai-engine = { path = "crates/ai-engine", version = "0.3.0" }
+devicelab-downloader = { path = "crates/downloader", version = "0.3.0" }
+devicelab-api-server = { path = "crates/api-server", version = "0.3.0" }
+devicelab-update-engine = { path = "crates/update-engine", version = "0.3.0" }
 
 async-trait = "0.1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query"] }
