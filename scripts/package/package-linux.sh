@@ -46,7 +46,7 @@ if [[ ! -x $binary ]]; then
     exit 2
 fi
 
-for tool in dpkg-deb rpmbuild syft sha256sum install; do
+for tool in dpkg-deb rpmbuild syft sha256sum install python3; do
     command -v "$tool" >/dev/null || { echo "required tool not found: $tool" >&2; exit 2; }
 done
 
@@ -57,6 +57,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 epoch=${SOURCE_DATE_EPOCH:-$(git -C "$repo_root" log -1 --format=%ct)}
+# dpkg-deb and rpmbuild read SOURCE_DATE_EPOCH themselves; exporting it is what
+# makes the .deb byte-identical between two runs of this script.
+export SOURCE_DATE_EPOCH="$epoch"
 stage_name="devicelab-$version-linux-$machine"
 stage="$work/$stage_name"
 mkdir -p "$stage/share"
@@ -113,6 +116,9 @@ rpmbuild -bb --quiet \
     --define "_sourcedir $work/rpm/SOURCES" \
     --define "_arch $machine" \
     --define "debug_package %{nil}" \
+    --define "use_source_date_epoch_as_buildtime 1" \
+    --define "_buildhost reproducible" \
+    --define "devicelab_epoch $epoch" \
     "$work/devicelab.spec" >/dev/null
 rpm=$(find "$work/rpm/RPMS" -name '*.rpm' -print -quit)
 if [[ -z $rpm ]]; then
@@ -129,6 +135,31 @@ syft "dir:$sbom_dir" --quiet \
     --source-name devicelab --source-version "$version" \
     -o "cyclonedx-json=$out/devicelab-$version.cdx.json" >/dev/null
 
+# syft stamps a random serialNumber and the wall-clock time, which makes the
+# SBOM differ between two runs of the same commit. Pin both: the serial is a
+# UUIDv5 of the version and the lockfile digest, and the timestamp is the
+# commit epoch. Field lengths do not change, so the rest of the document stays
+# byte-for-byte as syft wrote it.
+python3 - "$out/devicelab-$version.cdx.json" "$version" "$epoch" "$repo_root/Cargo.lock" <<'PY'
+import datetime, hashlib, json, re, sys, uuid
+
+path, version, epoch, lock_path = sys.argv[1:5]
+text = open(path, encoding="utf-8").read()
+lock = hashlib.sha256(open(lock_path, "rb").read()).hexdigest()
+serial = uuid.uuid5(uuid.NAMESPACE_URL, f"https://zeidexsoft.com/sbom/devicelab/{version}/{lock}")
+stamp = datetime.datetime.fromtimestamp(int(epoch), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+root_ref = hashlib.sha256(f"devicelab/{version}/root".encode()).hexdigest()[:16]
+old_ref = json.loads(text)["metadata"]["component"]["bom-ref"]
+
+text, serial_hits = re.subn(r'"serialNumber": *"[^"]*"', f'"serialNumber": "urn:uuid:{serial}"', text, count=1)
+text, stamp_hits = re.subn(r'("timestamp": *")[^"]*(")', rf"\g<1>{stamp}\g<2>", text, count=1)
+text, ref_hits = re.subn(r'"bom-ref": *"' + re.escape(old_ref) + r'"', f'"bom-ref": "{root_ref}"', text, count=1)
+if (serial_hits, stamp_hits, ref_hits) != (1, 1, 1):
+    raise SystemExit(f"SBOM fields not found: serial={serial_hits} timestamp={stamp_hits} root_ref={ref_hits}")
+open(path, "w", encoding="utf-8").write(text)
+PY
+
 # --- AppImage -------------------------------------------------------------
 if command -v appimagetool >/dev/null; then
     "$repo_root/scripts/package/build-appimage.sh" --version "$version" --out "$out"
@@ -139,9 +170,13 @@ fi
 # --- Checksums ------------------------------------------------------------
 (
     cd "$out"
-    # shellcheck disable=SC2012
-    ls -1 devicelab*.tar.gz devicelab*.deb devicelab*.rpm devicelab*.AppImage devicelab*.cdx.json 2>/dev/null \
-        | sort | xargs -r sha256sum > SHA256SUMS
+    # `find` rather than globs: a missing AppImage must not make `ls` exit 2,
+    # because `set -o pipefail` would then fail the whole build after every
+    # artifact was written correctly.
+    find . -maxdepth 1 -type f \
+        \( -name 'devicelab*.tar.gz' -o -name 'devicelab*.deb' -o -name 'devicelab*.rpm' \
+           -o -name 'devicelab*.AppImage' -o -name 'devicelab*.cdx.json' \) \
+        -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS
 )
 echo "artifacts in $out:"
 ls -lh "$out" | sed '1d'
