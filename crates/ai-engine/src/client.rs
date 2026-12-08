@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::{AiError, EvidencePackage, NARRATIVE_SCHEMA, Narrative, fallback};
+use crate::{AiError, EvidencePackage, Narrative, fallback};
 
 /// Connection settings for a local model server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -127,12 +127,16 @@ The deterministic engine has already decided every verdict. You only explain.
 
 Rules:
 1. Use only the evidence JSON in the user message. Never invent a device, a test, a measurement, a finding or a percentage.
-2. Cite finding ids in section.finding_ids and test ids in section.test_ids. Use them exactly as they appear in the evidence.
+2. Cite finding ids in section.finding_ids and test ids in section.test_ids. Use them exactly as they appear in the evidence. If you are not certain of an id, use an empty list: never guess.
 3. Set recommend_repair to the exact value of evidence.recommend_repair. Do not decide it yourself.
 4. Percentages you write must be numbers present in the evidence (score, coverage, confidence, or a measurement).
 5. If a test did not run, say so and do not treat it as a pass.
 6. Write in the requested locale. Arabic must be Modern Standard Arabic.
-7. Return one JSON object and nothing else.
+7. Write exactly five sections. Eight is the hard maximum. A survey has four
+   to six areas of interest; do not split one area into several sections.
+8. Keep the whole object under 900 words. Each section body is at most 90
+   words. Never repeat the summary in a section.
+9. Return one JSON object and nothing else.
 
 Shape:
 {"schema":1,"locale":"en","headline":"...","summary":"...",
@@ -145,6 +149,10 @@ Shape:
 pub fn user_payload(package: &EvidencePackage, locale: &str) -> String {
     let payload = json!({
         "locale": locale,
+        "citation_ids": {
+            "finding_ids": package.finding_ids(),
+            "test_ids": package.test_ids(),
+        },
         "evidence": package,
     });
     serde_json::to_string_pretty(&payload)
@@ -179,7 +187,25 @@ pub async fn compose(
     for attempt in 0..2u8 {
         attempts = attempt + 1;
         match request_once(client, config, &messages).await {
-            Ok((narrative, model)) => {
+            Ok(Attempt::Malformed { error, raw }) => {
+                warnings.push(format!("attempt {attempts} rejected: {error}"));
+                if attempt == 0 {
+                    messages.push(ChatMessage {
+                        role: "assistant",
+                        content: raw,
+                    });
+                    messages.push(ChatMessage {
+                        role: "user",
+                        content: format!(
+                            "That response could not be parsed as the required JSON shape: {error}. \
+                             Return one JSON object only, with the exact keys from the shape in the \
+                             system prompt. Use [] for finding_ids or test_ids when you are not \
+                             certain of an id."
+                        ),
+                    });
+                }
+            }
+            Ok(Attempt::Narrative(narrative, model)) => {
                 last_model = model.or(last_model);
                 match narrative.validate(package) {
                     Ok(()) => {
@@ -207,7 +233,8 @@ pub async fn compose(
                                 role: "user",
                                 content: format!(
                                     "That narrative was rejected by evidence validation: {listed}. \
-                                     Return corrected JSON only."
+                                     Write exactly five sections (eight at most) and return \
+                                     corrected JSON only."
                                 ),
                             });
                         }
@@ -233,11 +260,21 @@ pub async fn compose(
     }
 }
 
+enum Attempt {
+    Narrative(Narrative, Option<String>),
+    /// The model answered, but not with JSON that fits the shape. The raw
+    /// text goes back to the model so the repair attempt can correct it.
+    Malformed {
+        error: String,
+        raw: String,
+    },
+}
+
 async fn request_once(
     client: &reqwest::Client,
     config: &LlmConfig,
     messages: &[ChatMessage],
-) -> Result<(Narrative, Option<String>), AiError> {
+) -> Result<Attempt, AiError> {
     let url = format!(
         "{}/v1/chat/completions",
         config.endpoint.trim_end_matches('/')
@@ -266,7 +303,7 @@ async fn request_once(
     let response = builder
         .send()
         .await
-        .map_err(|error| AiError::Transport(error.to_string()))?;
+        .map_err(|error| AiError::Transport(describe(&error)))?;
 
     let status = response.status();
     let body = response
@@ -293,14 +330,16 @@ async fn request_once(
     }
 
     let json_text = extract_json(content);
-    let narrative: Narrative = serde_json::from_str(json_text)
-        .map_err(|error| AiError::InvalidJson(format!("narrative: {error}")))?;
-    if narrative.schema != NARRATIVE_SCHEMA {
-        // A schema mismatch is a validation problem, not a transport one; the
-        // caller turns it into a rejection so the repair prompt can mention it.
-        return Ok((narrative, parsed.model));
-    }
-    Ok((narrative, parsed.model))
+    let narrative: Narrative = match serde_json::from_str(json_text) {
+        Ok(narrative) => narrative,
+        Err(error) => {
+            return Ok(Attempt::Malformed {
+                error: format!("narrative: {error}"),
+                raw: truncate(content, 16_000),
+            });
+        }
+    };
+    Ok(Attempt::Narrative(narrative, parsed.model))
 }
 
 /// Models sometimes wrap JSON in a fenced block despite instructions.
@@ -323,12 +362,26 @@ fn truncate(text: &str, limit: usize) -> String {
     out
 }
 
+/// Flatten an error and its causes, because reqwest's top-level message for a
+/// timeout is only "error sending request".
+fn describe(error: &dyn std::error::Error) -> String {
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        message.push_str(": ");
+        message.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    message
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
     use super::*;
+    use crate::NARRATIVE_SCHEMA;
     use crate::{MAX_LIMITATIONS, PackageComponent, PackageFinding, PackageOutcome};
     use devicelab_common::{Component, RiskLevel, TestStatus};
     use uuid::Uuid;
@@ -413,11 +466,14 @@ mod tests {
     }
 
     fn serve_raw(body: &str, connections: usize) -> String {
+        serve_responses(vec![body.to_owned(); connections])
+    }
+
+    fn serve_responses(bodies: Vec<String>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        let body = body.to_owned();
         std::thread::spawn(move || {
-            for _ in 0..connections {
+            for body in bodies {
                 let Ok((mut stream, _)) = listener.accept() else {
                     return;
                 };
@@ -505,6 +561,33 @@ mod tests {
         );
         assert!(composition.narrative.validate(&package).is_ok());
         assert!(composition.narrative.limitations.len() <= MAX_LIMITATIONS);
+    }
+
+    fn envelope(content: &str) -> String {
+        json!({
+            "model": "mock-model",
+            "choices": [{"message": {"role": "assistant", "content": content}}]
+        })
+        .to_string()
+    }
+
+    #[tokio::test]
+    async fn malformed_json_is_repaired_on_the_second_attempt() {
+        let package = package();
+        let valid = serde_json::to_string(&valid_narrative(&package)).unwrap();
+        let endpoint = serve_responses(vec![envelope("this is not JSON at all"), envelope(&valid)]);
+        let composition = compose(&reqwest::Client::new(), &config(endpoint), &package, "en").await;
+        assert_eq!(composition.source, NarrativeSource::Model);
+        assert_eq!(composition.attempts, 2);
+        assert!(
+            composition
+                .warnings
+                .iter()
+                .any(|line| line.contains("could not be parsed") || line.contains("rejected")),
+            "{:?}",
+            composition.warnings
+        );
+        assert!(composition.narrative.validate(&package).is_ok());
     }
 
     #[tokio::test]

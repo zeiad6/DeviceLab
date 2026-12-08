@@ -24,7 +24,7 @@ use std::io::Read;
 use std::path::Path;
 use std::str::FromStr;
 
-use ed25519_dalek::{Signature, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -471,6 +471,23 @@ pub fn verify_manifest(
 
     key.verify_strict(manifest_bytes, &signature)
         .map_err(|error| UpdateError::InvalidSignature(format!("{error}")))
+}
+
+/// Sign manifest bytes with an Ed25519 seed.
+///
+/// The seed is 32 raw bytes. The returned hex string is the detached
+/// signature over `manifest_bytes` exactly as given; callers must sign the
+/// file bytes they will publish, not a re-serialised copy.
+#[must_use]
+pub fn sign_manifest(manifest_bytes: &[u8], seed: &[u8; 32]) -> String {
+    let key = SigningKey::from_bytes(seed);
+    encode_hex(&key.sign(manifest_bytes).to_bytes())
+}
+
+/// Public key that belongs to a signing seed, as hex.
+#[must_use]
+pub fn public_key_for(seed: &[u8; 32]) -> String {
+    encode_hex(SigningKey::from_bytes(seed).verifying_key().as_bytes())
 }
 
 /// Verify the signature, then parse. The only safe order.

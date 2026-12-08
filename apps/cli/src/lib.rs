@@ -241,6 +241,9 @@ pub enum AiCommands {
         /// Write the result here instead of stdout.
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Seconds to wait for the model before giving up.
+        #[arg(long, default_value_t = 900)]
+        timeout: u64,
     },
 }
 
@@ -313,6 +316,23 @@ pub enum UpdateCommands {
     },
     /// Print the release key this build trusts.
     Trust {
+        /// Machine-readable output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Sign a manifest offline with a private key file.
+    ///
+    /// The key file holds a 32-byte Ed25519 seed as hex. This is a release
+    /// step run by the key holder; the key is never written by DeviceLab.
+    Sign {
+        /// Manifest JSON file to sign.
+        manifest: PathBuf,
+        /// File holding the private seed (64 hex characters).
+        #[arg(long)]
+        key_file: PathBuf,
+        /// Write the signature here; defaults to `<manifest>.sig`.
+        #[arg(long)]
+        out: Option<PathBuf>,
         /// Machine-readable output.
         #[arg(long)]
         json: bool,
@@ -532,6 +552,7 @@ pub async fn run(cli: Cli) -> Result<i32, CliError> {
                 model,
                 no_model,
                 out,
+                timeout,
             } => {
                 ai_compose(
                     &report,
@@ -540,6 +561,7 @@ pub async fn run(cli: Cli) -> Result<i32, CliError> {
                     model.as_deref(),
                     no_model,
                     out.as_deref(),
+                    timeout,
                 )
                 .await
             }
@@ -586,6 +608,12 @@ pub async fn run(cli: Cli) -> Result<i32, CliError> {
                 json,
             ),
             UpdateCommands::Trust { json } => update_trust(json),
+            UpdateCommands::Sign {
+                manifest,
+                key_file,
+                out,
+                json,
+            } => update_sign(&manifest, &key_file, out.as_deref(), json),
             UpdateCommands::Download {
                 manifest,
                 signature,
@@ -1637,6 +1665,12 @@ async fn ai_serve(
         )));
     }
     let verification = devicelab_ai_engine::verify_model(&path, entry)?;
+    eprintln!(
+        "verified {} ({}); starting {}",
+        path.display(),
+        human_bytes(verification.bytes),
+        binary.display()
+    );
     if !(verification.hash_matches && verification.size_matches) {
         return Err(CliError::Usage(format!(
             "{} does not match its pinned SHA-256 (computed {}); download it again",
@@ -1671,6 +1705,7 @@ async fn ai_compose(
     model: Option<&str>,
     no_model: bool,
     out: Option<&Path>,
+    timeout_secs: u64,
 ) -> Result<i32, CliError> {
     use devicelab_ai_engine::{Composition, LlmConfig, NarrativeSource, compose, fallback};
 
@@ -1693,6 +1728,7 @@ async fn ai_compose(
         if let Some(model) = model {
             config.model = model.to_owned();
         }
+        config.timeout_secs = timeout_secs;
         compose(&reqwest::Client::new(), &config, &package, locale).await
     };
 
@@ -1985,6 +2021,64 @@ fn update_trust(as_json: bool) -> Result<i32, CliError> {
         if !trust.notes.is_empty() {
             println!("\n{}", trust.notes);
         }
+    }
+    Ok(0)
+}
+
+/// Sign a manifest offline. The manifest is parsed first, so a typo is not
+/// signed into a release; the private seed is only read, never printed.
+fn update_sign(
+    manifest_path: &Path,
+    key_file: &Path,
+    out: Option<&Path>,
+    as_json: bool,
+) -> Result<i32, CliError> {
+    let bytes = std::fs::read(manifest_path)?;
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|error| CliError::Usage(format!("manifest is not UTF-8: {error}")))?;
+    devicelab_update_engine::Manifest::parse(text)?;
+
+    let seed_hex = std::fs::read_to_string(key_file)?;
+    let seed_bytes = devicelab_update_engine::decode_hex(&seed_hex, "private key")?;
+    let seed: [u8; 32] = seed_bytes.try_into().map_err(|_| {
+        CliError::Usage("private key must be exactly 32 bytes of hex (64 characters)".to_owned())
+    })?;
+
+    let signature = devicelab_update_engine::sign_manifest(&bytes, &seed);
+    let public_key = devicelab_update_engine::public_key_for(&seed);
+    let fingerprint = devicelab_update_engine::key_fingerprint(&public_key)?;
+
+    let destination = out.map_or_else(
+        || {
+            let name = manifest_path.file_name().map_or_else(
+                || "manifest.json".into(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            manifest_path.with_file_name(format!("{name}.sig"))
+        },
+        Path::to_path_buf,
+    );
+    std::fs::write(&destination, format!("{signature}\n"))?;
+
+    if as_json {
+        let value = serde_json::json!({
+            "manifest": manifest_path.display().to_string(),
+            "signature_file": destination.display().to_string(),
+            "public_key": public_key,
+            "key_fingerprint": fingerprint,
+        });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+    } else {
+        println!("manifest:    {}", manifest_path.display());
+        println!("signature:   {}", destination.display());
+        println!("public key:  {public_key}");
+        println!("fingerprint: {fingerprint}");
+        println!(
+            "\nPublish the public key out of band. Check the signature with:\n  \
+             devicelab update verify {} --signature {} --key {public_key}",
+            manifest_path.display(),
+            destination.display()
+        );
     }
     Ok(0)
 }
@@ -2686,6 +2780,52 @@ mod tests {
     async fn update_trust_reports_the_embedded_state() {
         let trust = parse(&["devicelab", "update", "trust", "--json"]);
         assert_eq!(run(trust).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn update_sign_writes_a_signature_the_verifier_accepts() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = update_manifest_source(&"b".repeat(64), 2048, &[("0.3.0", "stable")]);
+        let manifest = dir.path().join("update.json");
+        std::fs::write(&manifest, &source).unwrap();
+        let key_file = dir.path().join("release.key");
+        std::fs::write(&key_file, "0b".repeat(32)).unwrap();
+
+        let sign = parse(&[
+            "devicelab",
+            "update",
+            "sign",
+            manifest.to_str().unwrap(),
+            "--key-file",
+            key_file.to_str().unwrap(),
+        ]);
+        assert_eq!(run(sign).await.unwrap(), 0);
+
+        let signature_path = dir.path().join("update.json.sig");
+        let signature = std::fs::read_to_string(&signature_path).unwrap();
+        let public = devicelab_update_engine::public_key_for(&[11u8; 32]);
+        devicelab_update_engine::verify_manifest(source.as_bytes(), signature.trim(), &public)
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn update_sign_rejects_a_key_of_the_wrong_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = update_manifest_source(&"b".repeat(64), 2048, &[("0.3.0", "stable")]);
+        let manifest = dir.path().join("update.json");
+        std::fs::write(&manifest, &source).unwrap();
+        let key_file = dir.path().join("short.key");
+        std::fs::write(&key_file, "0b0b").unwrap();
+        let sign = parse(&[
+            "devicelab",
+            "update",
+            "sign",
+            manifest.to_str().unwrap(),
+            "--key-file",
+            key_file.to_str().unwrap(),
+        ]);
+        assert!(matches!(run(sign).await, Err(CliError::Usage(_))));
+        assert!(!dir.path().join("update.json.sig").exists());
     }
 
     // --- portable install ----------------------------------------------
