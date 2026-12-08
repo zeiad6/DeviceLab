@@ -148,7 +148,7 @@
   }
 
   function statusSlug(status) {
-    return safeClassToken(String(status || "NOT_TESTED").replace(/_/g, "-")) || "not-tested";
+    return safeClassToken(String(status || "NOT_TESTED").replaceAll("_", "-")) || "not-tested";
   }
 
   function statusLabel(status) {
@@ -160,9 +160,10 @@
     const slug = statusSlug(status);
     const safeExtra = safeClassToken(extra);
     const title = hint ? ` title="${attr(hint)}"` : "";
-    return `<span class="chip ${slug} ${safeExtra}"${title}><span class="sym" aria-hidden="true">${
-      STATUS_SYMBOL[slug] || "·"
-    }</span>${esc(statusLabel(status))}${hint ? `<span class="sr-only">${esc(hint)}</span>` : ""}</span>`;
+    const hintText = hint ? `<span class="sr-only">${esc(hint)}</span>` : "";
+    const symbol = STATUS_SYMBOL[slug] || "·";
+    const label = esc(statusLabel(status));
+    return `<span class="chip ${slug} ${safeExtra}"${title}><span class="sym" aria-hidden="true">${symbol}</span>${label}${hintText}</span>`;
   }
 
   function lampTone(status) {
@@ -310,7 +311,7 @@
 
   function renderRail() {
     const rail = qs("#rail");
-    const restoreFocus = document.activeElement && document.activeElement.classList.contains("rail-btn");
+    const restoreFocus = document.activeElement?.classList.contains("rail-btn") || false;
     const focusedView = restoreFocus ? document.activeElement.dataset.view : null;
     rail.innerHTML = VIEWS.map(
       (view) => `<li class="rail-item"><button class="rail-btn" type="button" data-view="${view.id}"
@@ -417,12 +418,16 @@
       (locales || []).forEach((locale) => LOCALES.push(locale));
       const select = qs("#locale-select");
       if (select) {
-        select.innerHTML = LOCALES.map(
-          (locale) =>
-            `<option value="${attr(locale.code)}" lang="${attr(locale.code)}">
-              ${esc(locale.native_name)} · ${esc(locale.code.toUpperCase())}
-            </option>`,
-        ).join("");
+        const options = [];
+        for (const locale of locales || []) {
+          const code = String(locale.code || "");
+          const option = document.createElement("option");
+          option.value = code;
+          option.lang = code;
+          option.textContent = `${locale.native_name || ""} · ${code.toUpperCase()}`;
+          options.push(option);
+        }
+        select.replaceChildren(...options);
         select.value = S.locale;
       }
       return true;
@@ -672,6 +677,31 @@
 
   // ---------------------------------------------------------------- overview
 
+  function renderOverviewBody(latest) {
+    if (!latest || !S.detail) {
+      return `<div class="panel reveal"><div class="panel-body">${emptyState(
+        t("dash-no-runs", "No inspection has been stored yet."),
+        t(
+          "dash-start-hint",
+          "Run an inspection with persistence enabled, then refresh this console.",
+        ),
+        "devicelab inspect --db devicelab.db",
+      )}</div></div>`;
+    }
+    return `<div class="grid-main">
+      <div class="stack">
+        ${specimenPanel(S.detail)}
+        ${componentPanel(S.detail)}
+        ${resultsPanel(S.detail, { compact: true })}
+      </div>
+      <div class="stack">
+        ${scorePanel(S.detail)}
+        ${findingsPanel(S.detail)}
+        ${inventoryPanel()}
+      </div>
+    </div>`;
+  }
+
   async function renderOverview(token) {
     const nextSummary = await api("/api/summary");
     if (token !== renderToken) return "";
@@ -681,7 +711,7 @@
       if (!S.detail || S.detailId !== latest.id) {
         const nextDetail = await api(`/api/runs/${encodeURIComponent(latest.id)}`);
         if (token !== renderToken) return "";
-        if (S.summary && S.summary.latest_run && S.summary.latest_run.id !== latest.id) return "";
+        if (S.summary?.latest_run?.id !== latest.id) return "";
         S.detail = nextDetail;
         S.detailId = latest.id;
       }
@@ -692,30 +722,7 @@
     if (token !== renderToken) return "";
 
     const actions = refreshButton("overview");
-    let body;
-    if (!latest || !S.detail) {
-      body = `<div class="panel reveal"><div class="panel-body">${emptyState(
-        t("dash-no-runs", "No inspection has been stored yet."),
-        t(
-          "dash-start-hint",
-          "Run an inspection with persistence enabled, then refresh this console.",
-        ),
-        "devicelab inspect --db devicelab.db",
-      )}</div></div>`;
-    } else {
-      body = `<div class="grid-main">
-        <div class="stack">
-          ${specimenPanel(S.detail)}
-          ${componentPanel(S.detail)}
-          ${resultsPanel(S.detail, { compact: true })}
-        </div>
-        <div class="stack">
-          ${scorePanel(S.detail)}
-          ${findingsPanel(S.detail)}
-          ${inventoryPanel()}
-        </div>
-      </div>`;
-    }
+    const body = renderOverviewBody(latest);
 
     return `<div class="sheet">
       ${sheetHead(
@@ -1374,7 +1381,9 @@
       }),
     );
     qsa("[data-action='retry']", main()).forEach((node) =>
-      node.addEventListener("click", () => render()),
+      node.addEventListener("click", () => {
+        void render();
+      }),
     );
 
     if (S.view === "diagnostic") {
@@ -1393,13 +1402,13 @@
       qsa("[data-action='clear-component']", main()).forEach((node) =>
         node.addEventListener("click", () => {
           S.component = "ALL";
-          render();
+          void render();
         }),
       );
       qsa("[data-status]", main()).forEach((node) =>
         node.addEventListener("click", () => {
           S.status = node.dataset.status;
-          render();
+          void render();
         }),
       );
       const search = qs("#result-search", main());
@@ -1409,7 +1418,7 @@
           window.clearTimeout(timer);
           timer = window.setTimeout(() => {
             S.query = search.value;
-            render();
+            void render();
           }, 180);
         });
       }
@@ -1422,7 +1431,7 @@
       qsa("[data-action='clear-filter']", main()).forEach((node) =>
         node.addEventListener("click", () => {
           S.query = "";
-          render();
+          void render();
         }),
       );
       const search = qs("#catalogue-search", main());
@@ -1432,7 +1441,7 @@
           window.clearTimeout(timer);
           timer = window.setTimeout(() => {
             S.query = search.value;
-            render();
+            void render();
           }, 180);
         });
       }
@@ -1450,13 +1459,15 @@
   function toggleComponent(name) {
     S.component = S.component === name ? "ALL" : name;
     S.status = "ALL";
-    render().then(() => {
-      const panel = qs("#results-panel", main());
-      if (panel) {
-        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        panel.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
-      }
-    });
+    render()
+      .then(() => {
+        const panel = qs("#results-panel", main());
+        if (panel) {
+          const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          panel.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+        }
+      })
+      .catch((error) => toast(error.message || String(error)));
   }
 
   // ---------------------------------------------------------------- diagnostic
@@ -1468,7 +1479,7 @@
       S.runs = runs;
       S.runsAt = Date.now();
     }
-    const firstRun = S.runs[0] && S.runs[0].id;
+    const firstRun = S.runs[0]?.id;
     const target = S.runId || S.detailId || firstRun;
     if (!target) {
       return `<div class="sheet">${sheetHead(
@@ -1567,6 +1578,37 @@
 
   // ---------------------------------------------------------------- reports
 
+  function renderReportRows(reports) {
+    if (!reports.length) {
+      return `<tr><td colspan="5"><div class="empty"><strong>${esc(
+        t("report-none", "No report was generated for this run."),
+      )}</strong><span>${esc(
+        t("ov-reports-hint", "Generate renditions with the CLI --reports flag."),
+      )}</span><code>devicelab inspect --reports ./reports</code></div></td></tr>`;
+    }
+    return reports
+      .map(
+        (row) => `<tr>
+          <td><span class="tag copper">${esc(row.format.toUpperCase())}</span></td>
+          <td class="mono small hash-cell" title="${attr(row.sha256)}"><bdi dir="ltr">${esc(
+            shortHash(row.sha256),
+          )}</bdi><span class="sr-only">${esc(row.sha256)}</span></td>
+          <td class="mono small hash-cell" title="${attr(row.fingerprint)}"><bdi dir="ltr">${esc(
+            shortHash(row.fingerprint),
+          )}</bdi><span class="sr-only">${esc(row.fingerprint)}</span></td>
+          <td class="small dim path-cell"><bdi dir="auto">${esc(
+            row.path || t("ov-inline-payload", "in database"),
+          )}</bdi></td>
+          <td class="small">${esc(fmtDate(row.created_at))}</td>
+        </tr>`,
+      )
+      .join("");
+  }
+
+  function selectedReportRun(runs) {
+    return S.reportRun && runs.some((run) => run.id === S.reportRun) ? S.reportRun : runs[0]?.id;
+  }
+
   async function renderReports(token) {
     if (!S.runs || Date.now() - S.runsAt > 15000) {
       const nextRuns = await api("/api/runs?limit=50");
@@ -1586,12 +1628,11 @@
         "devicelab inspect --reports ./reports --db devicelab.db",
       )}</div></div></div>`;
     }
-    const selectedId = S.reportRun && runs.some((run) => run.id === S.reportRun) ? S.reportRun : runs[0].id;
+    const selectedId = selectedReportRun(runs);
     if (S.detailId !== selectedId || !S.detail || S.detail.id !== selectedId) {
       const nextDetail = await api(`/api/runs/${encodeURIComponent(selectedId)}`);
       if (token !== renderToken) return "";
-      const currentSelection =
-        S.reportRun && runs.some((run) => run.id === S.reportRun) ? S.reportRun : ((S.runs || runs)[0] || {}).id;
+      const currentSelection = selectedReportRun(S.runs || runs);
       if (currentSelection !== selectedId) return "";
       S.detail = nextDetail;
       S.detailId = selectedId;
@@ -1599,29 +1640,7 @@
     const detail = S.detail;
     if (!detail) throw new Error("the selected run could not be read");
     const reports = detail.reports || [];
-    const rows = reports.length
-      ? reports
-          .map(
-            (row) => `<tr>
-              <td><span class="tag copper">${esc(row.format.toUpperCase())}</span></td>
-              <td class="mono small hash-cell" title="${attr(row.sha256)}"><bdi dir="ltr">${esc(
-                shortHash(row.sha256),
-              )}</bdi><span class="sr-only">${esc(row.sha256)}</span></td>
-              <td class="mono small hash-cell" title="${attr(row.fingerprint)}"><bdi dir="ltr">${esc(
-                shortHash(row.fingerprint),
-              )}</bdi><span class="sr-only">${esc(row.fingerprint)}</span></td>
-              <td class="small dim path-cell"><bdi dir="auto">${esc(
-                row.path || t("ov-inline-payload", "in database"),
-              )}</bdi></td>
-              <td class="small">${esc(fmtDate(row.created_at))}</td>
-            </tr>`,
-          )
-          .join("")
-      : `<tr><td colspan="5"><div class="empty"><strong>${esc(
-          t("report-none", "No report was generated for this run."),
-        )}</strong><span>${esc(
-          t("ov-reports-hint", "Generate renditions with the CLI --reports flag."),
-        )}</span><code>devicelab inspect --reports ./reports</code></div></td></tr>`;
+    const rows = renderReportRows(reports);
 
     return `<div class="sheet">
       ${sheetHead(
@@ -1678,7 +1697,7 @@
     select.addEventListener("change", () => {
       S.reportRun = select.value;
       S.detailId = null;
-      render();
+      void render();
     });
   }
 
