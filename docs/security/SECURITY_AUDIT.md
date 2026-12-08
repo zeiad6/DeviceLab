@@ -1,7 +1,7 @@
 # Security audit (internal)
 
-Date: 2026-12-07. Target: release `0.2.0`. This is a source-level review by the
-project author. It is **not** an independent penetration test, and no third
+Date: 2026-12-07, updated 2026-12-08 after the first CI runs. Target: release
+`0.2.0`. This is a source-level review by the project author. It is **not** an independent penetration test, and no third
 party has reviewed this code.
 
 ## Scope
@@ -112,8 +112,8 @@ guarantee: the review was not adversarial beyond the author's own attempts.
 1. Add a nonce-based CSP and move the UI to an external bundle (F1).
 2. Enforce loopback inside `api_server::serve`, not only the CLI (F2).
 3. Serve report files as `attachment`, or from a separate origin (F4).
-4. Produce an SBOM and run `cargo-deny`/`cargo-audit` with an observed result
-   (F11); add the secret-scan run to the first CI observation (F9).
+4. Produce an SBOM. `cargo-deny` and `cargo-audit` now run in CI and pass
+   (F11); give the secret scan a base ref so it actually scans (F9).
 5. Decide on encryption at rest: document OS-level guidance or integrate
    SQLCipher (F5).
 6. If reports leave the machine, add publisher signing (F6); until then the

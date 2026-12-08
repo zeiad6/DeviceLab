@@ -127,8 +127,11 @@ scan. `.github/workflows/docs.yml` checks links and the screenshot inventory.
 `.github/workflows/ai.yml` runs the AI crate tests offline and verifies that
 the fallback path needs no model.
 
-**Honest state:** these workflows have not run on GitHub. There is no remote.
-The first run must be observed before anyone calls CI green.
+**Observed state (2026-12-08):** CI, Security, AI and Docs pass on GitHub for
+commit `89ae75d`. The first run failed on the advisory gate (now cleared with
+one written exception) and on an AI JSON assertion (now fixed). The secret-scan
+job reports success but TruffleHog skips the scan when `BASE == HEAD`; see
+SECURITY_AUDIT F9 before treating that job as evidence.
 
 ## Known gaps
 

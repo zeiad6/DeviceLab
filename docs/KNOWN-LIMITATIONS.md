@@ -198,9 +198,10 @@ known gap in `0.2.0`.
 
 ## Project process
 
-62. **CI has not run on GitHub.** Workflow files exist for fmt/clippy/test/e2e,
-    cross-check, deny, security, docs and AI; their first run must be observed
-    before claiming green.
+62. **CI runs on GitHub, but the secret scan is not yet meaningful.** On
+    2026-12-08, CI, Security, AI and Docs passed on commit `89ae75d`.
+    TruffleHog still logs `BASE == HEAD` and scans nothing, so a green
+    secret-scan job does not yet prove a scan happened (SECURITY_AUDIT F9).
 63. **No third-party review, no user testing, no field deployment.**
 64. **The release workflow builds unsigned artifacts only.** Attaching them to a
     release is a separate human decision.

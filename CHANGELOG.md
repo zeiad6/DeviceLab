@@ -55,6 +55,10 @@ has been created or signed; versions below describe repository states.
   measured 4.48:1 for link text (WCAG AA failure).
 - The report writer prefers the Chromium PDF path when available and records
   which path ran; the native path remains the fallback.
+- The GitHub workflows were observed for the first time on 2026-12-08. The
+  first push failed on the advisory gate and on an AI JSON assertion; after
+  both fixes, CI, Security, AI and Docs pass on commit `89ae75d`. The
+  secret-scan job still skips its scan when `BASE == HEAD` (F9).
 - Version raised from 0.1.0 to 0.2.0 across the workspace.
 
 ### Fixed
@@ -75,8 +79,9 @@ has been created or signed; versions below describe repository states.
 
 ### Security
 
-- Added `docs/security/SECURITY_AUDIT.md` with twelve findings (no critical or
-  high), accepted risks and an ordered remediation list.
+- Added `docs/security/SECURITY_AUDIT.md` with twelve original findings (no
+  critical or high), accepted risks and an ordered remediation list; F13, the
+  chrono advisory exception, was added after the first CI run.
 - Secret-scan (TruffleHog verified-only), `cargo-audit` and `cargo-deny`
   workflows added.
 - Dependency upgrades after the first advisory run on GitHub: `ed25519-dalek` 3

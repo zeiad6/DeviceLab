@@ -4,7 +4,7 @@ Legend: **Done** = implemented and covered by automated tests.
 **Partial** = implemented with a documented limitation. **Not started** = no
 code.
 
-Verified on 2026-12-07 on aarch64 Ubuntu 26.04 (PRoot on Android), Rust 1.99.1,
+Verified on 2026-12-08 on aarch64 Ubuntu 26.04 (PRoot on Android), Rust 1.99.1,
 Node 22.22.1, Chromium headless available.
 
 ## Engine
@@ -47,6 +47,10 @@ Node 22.22.1, Chromium headless available.
 
 ## Test evidence
 
+- GitHub Actions on 2026-12-08: **CI, Security, AI and Docs all pass** on
+  commit `89ae75d` (`cargo-deny` advisories/bans/licences/sources, `cargo-audit`
+  with no vulnerability, Windows and macOS compile checks, docs link check).
+  The secret-scan job is green but skipped its scan; see SECURITY_AUDIT F9.
 - `cargo test --workspace`: **215 passed, 0 failed**, across 19 test binaries;
   doc-tests 0.
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean.
@@ -97,7 +101,8 @@ The specification's acceptance criteria are not fully met. Open items include:
 - validation on reference hardware beyond this one container;
 - Windows/macOS/Android/iOS adapters and any mobile or bootable deliverable;
 - a pinned production update key, signed releases and a published artifact;
-- an independently observed `cargo-deny`/`cargo-audit`/secret-scan run;
+- a secret-scan run that actually scans a commit range (the current job skips
+  when `BASE == HEAD`); `cargo-deny` and `cargo-audit` are observed and pass;
 - measured accuracy targets (identity, seeded-fault detection, false-FAIL rate);
 - an independent security review;
 - SBOM, fuzzing and reproducible-build verification.

@@ -88,7 +88,9 @@ Not done:
 - No release key exists, so the official channel is disabled by design.
 - No installer, no package, no published binary.
 - No bootable image.
-- CI has not run on GitHub yet (no remote was created).
+- CI has run on GitHub since 2026-12-08: CI, Security, AI and Docs are green
+  on commit `89ae75d`. The first run failed on the dependency advisories and an
+  AI JSON assertion; both were fixed and re-observed.
 
 ### Phase 5 — cross-platform and shells (planned, blocked)
 
@@ -133,10 +135,13 @@ or README.
 ## Remaining backlog, in order
 
 1. **Owner decisions (blocking release):** create an offline release key and
-   pin its public half; choose a distribution host; approve or reject a GitHub
-   remote. Nothing in the repository can substitute for these.
-2. **CI observation:** push the workflows to a remote and watch the first run.
-   Until then, CI is configured, not green.
+   pin its public half; choose a distribution host. A public GitHub remote now
+   exists (`zeiad6/DeviceLab`). Nothing in the repository can substitute for the
+   key or the host decision.
+2. **CI observation:** the first runs were observed on 2026-12-08 and CI,
+   Security, AI and Docs pass. The secret scan still skips when `BASE == HEAD`
+   (SECURITY_AUDIT F9), so the job needs a base ref before its green means a
+   scan actually ran.
 3. **Locale review:** all 16 locales now carry the full 180-key set, but 14 are
    `Draft`. Native-speaker review is still needed before calling them reviewed;
    machine translation must not be presented as reviewed.
