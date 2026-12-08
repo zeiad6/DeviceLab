@@ -169,7 +169,8 @@ Canonical full list: [KNOWN-LIMITATIONS](../KNOWN-LIMITATIONS.md); traceability:
 - Starting commit `9018fe8b6411ba9ce501c8373d96e7248574ecf7`
 - Resulting commit `7747835d33c593d3c01099fec84606e63c6c6ec1`: full audit + remediation
 - Resulting commit `8f777a4`: SonarCloud rendering + DOM-XSS + reliability remediation
-- Additional dependency/report commits are created on this branch; no history rewriting; no force push
+- Resulting commit `4c95e7fb5965ecf24da684b090c2ae92dedef1cb`: replace yanked `serde` patches + verification report
+- No history rewriting; no force push
 - Branch `engineering/devicelab-complete-audit`
 - Branch URL: https://github.com/zeiad6/DeviceLab/tree/engineering/devicelab-complete-audit
 - Pull request URL: https://github.com/zeiad6/DeviceLab/pull/3; **not merged**; `main` remains at starting commit `9018fe8`
@@ -177,8 +178,8 @@ Canonical full list: [KNOWN-LIMITATIONS](../KNOWN-LIMITATIONS.md); traceability:
 
 ### Remote checks observed on pushed commits
 
-On `8f777a4`, remote `CI`, `Docs`, `AI`, `SonarCloud`, Windows/macOS/Linux checks, `Security` secret scan, and advisory dependency/license checks passed; **only** `Security` `Dependency advisories and policy` failed on yanked `serde`,`serde_core`,`serde_derive` `1.0.229`. This session updates `serde`→`1.0.230`, which must be observed on the new pushed commit. Earlier `SonarCloud` on `7747835` had 12 issues; current `SonarCloud` on `8f777a4` is green. Non-blocking Node.js 20 deprecation annotations remain. No check was marked passed without an observed result.
+On `4c95e7fb5965ecf24da684b090c2ae92dedef1cb`, `gh pr checks 3 --watch` returned **exit 0**; remote `CI`, `Docs`, `AI`, `SonarCloud`, Windows/macOS/Linux checks, `Security`, `Secret scan`, `Linux packages and SBOM`, advisory + license checks passed; no failed checks. `CI` run `48186205829`; `Security` run `48186211927`; `Docs` run `48186205798`; `AI` run `48186205944`. On `4c95e7f`, `cargo-deny` no longer reports yanked `serde`,`serde_core`,`serde_derive` `1.0.229`; `serde`→`1.0.230`. Historical failures on pushed `8f777a4` (yanked `serde`) and `7747835` (12 SonarCloud findings) were fixed, not hidden. Non-blocking Node.js 20 deprecation annotations remain. No check was marked passed without an observed result.
 
 ## Release readiness verdict
 
-**READY FOR REVIEW**, not `APPROVED`/`APPROVED WITH DOCUMENTED LIMITATIONS` replacement for the project's historical verdict. The current change set has strong local + rendered checks and no known blocking defect introduced by it, but complete platform verification, independent review, production key, signed release, full remaining scope, and external blockers mean it cannot honestly claim `REJECTED=false` in all senses or `APPROVED`. Existing product verdict remains `APPROVED WITH DOCUMENTED LIMITATIONS`; this engineering PR verdict is `READY FOR REVIEW`. No release should be tagged or published until owner review + remote CI + blocked items listed above.
+**READY FOR REVIEW**, not `APPROVED`/`APPROVED WITH DOCUMENTED LIMITATIONS` replacement for the project's historical verdict. The current change set has strong local + rendered checks and no known blocking defect introduced by it, but complete platform verification, independent review, production key, signed release, full remaining scope, and external blockers mean it cannot honestly claim `REJECTED=false` in all senses or `APPROVED`. Existing product verdict remains `APPROVED WITH DOCUMENTED LIMITATIONS`; this engineering PR verdict is `READY FOR REVIEW`. No release should be tagged or published until owner review + blocked items listed above.
