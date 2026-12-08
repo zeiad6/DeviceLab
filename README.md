@@ -68,7 +68,8 @@ cargo run -p devicelab-cli -- ai pull
 cargo run -p devicelab-cli -- ai serve
 cargo run -p devicelab-cli -- ai compose ./reports/<id>.json --locale en
 
-# Signed updates: verify, download, install, roll back
+# Signed updates: create a key, verify, download, install, roll back
+cargo run -p devicelab-cli -- update keygen --out ./release.seed
 cargo run -p devicelab-cli -- update trust
 cargo run -p devicelab-cli -- update download ./update.json \
     --signature ./update.json.sig --key <hex> --version 0.3.0 --dir ./staging
@@ -82,7 +83,7 @@ cargo run -p devicelab-cli -- l10n check --min-percent 100
 | Area | State |
 |---|---|
 | **Local AI runtime** | Manifest schema 2 pins two real GGUF files (size + SHA-256). `ai pull` resumes, hashes and only then renames; the 3B model requires `--accept-license`. `ai serve` supervises `llama-server` on loopback with a health deadline and a log tail. |
-| **Signed updates** | Resumable download, install under `versions/<version>/`, atomic `install.json`, rollback, history, and `update sign` for the offline release step. Archive extraction refuses traversal, links, devices and oversized expansion. |
+| **Signed updates** | `update keygen` writes a `0600` seed once and prints only the public half; resumable download, install under `versions/<version>/`, atomic `install.json`, rollback, history, and `update sign` for the offline release step. Archive extraction refuses traversal, links, devices and oversized expansion. |
 | **Packaging** | Linux `.tar.gz`, `.deb`, `.rpm`, CycloneDX SBOM and `SHA256SUMS`, built by `scripts/package/package-linux.sh` and inspected with `dpkg-deb`/`rpm`. No installer for an unverified platform. |
 | **More platforms** | Windows and macOS providers on a shared `exec` HAL, with 18 and 15 fixture tests. `IMPLEMENTED_NOT_VERIFIED`: no hardware run, no installer. |
 | **Instrument console** | Seven hash-routed views, interactive topology map, detail drawer, gauges, light/dark, RTL, reduced motion, print layout, focus trap, honest empty states. |

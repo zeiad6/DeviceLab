@@ -66,7 +66,8 @@ cargo run -p devicelab-cli -- ai pull
 cargo run -p devicelab-cli -- ai serve
 cargo run -p devicelab-cli -- ai compose ./reports/<id>.json --locale ar
 
-# التحديث الموقّع
+# التحديث الموقّع: إنشاء مفتاح، ثم تحقق وتنزيل وتثبيت وتراجع
+cargo run -p devicelab-cli -- update keygen --out ./release.seed
 cargo run -p devicelab-cli -- update trust
 cargo run -p devicelab-cli -- update download ./update.json \
     --signature ./update.json.sig --key <hex> --version 0.3.0 --dir ./staging

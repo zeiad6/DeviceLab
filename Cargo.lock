@@ -816,6 +816,7 @@ dependencies = [
  "devicelab-downloader",
  "ed25519-dalek",
  "flate2",
+ "getrandom 0.4.4",
  "reqwest",
  "semver",
  "serde",

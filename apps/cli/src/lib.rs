@@ -320,6 +320,18 @@ pub enum UpdateCommands {
         #[arg(long)]
         json: bool,
     },
+    /// Generate an offline release key and write its private seed once.
+    ///
+    /// The seed file is created with owner-only permissions and is never
+    /// printed; stdout carries only the public key and its fingerprint.
+    Keygen {
+        /// Destination for the 64-character hex seed; must not exist yet.
+        #[arg(long)]
+        out: PathBuf,
+        /// Machine-readable output.
+        #[arg(long)]
+        json: bool,
+    },
     /// Sign a manifest offline with a private key file.
     ///
     /// The key file holds a 32-byte Ed25519 seed as hex. This is a release
@@ -608,6 +620,7 @@ pub async fn run(cli: Cli) -> Result<i32, CliError> {
                 json,
             ),
             UpdateCommands::Trust { json } => update_trust(json),
+            UpdateCommands::Keygen { out, json } => update_keygen(&out, json),
             UpdateCommands::Sign {
                 manifest,
                 key_file,
@@ -2025,6 +2038,48 @@ fn update_trust(as_json: bool) -> Result<i32, CliError> {
     Ok(0)
 }
 
+/// Create an offline release key. Only the public half is printed; the seed
+/// file is written once and never overwritten.
+fn update_keygen(path: &Path, as_json: bool) -> Result<i32, CliError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+        && !parent.is_dir()
+    {
+        return Err(CliError::Usage(format!(
+            "{} is not a directory; create it before generating a key",
+            parent.display()
+        )));
+    }
+    let seed = devicelab_update_engine::generate_seed()?;
+    devicelab_update_engine::write_seed_file(path, &seed)?;
+
+    let public_key = devicelab_update_engine::public_key_for(&seed);
+    let fingerprint = devicelab_update_engine::key_fingerprint(&public_key)?;
+
+    if as_json {
+        let value = serde_json::json!({
+            "schema": 1,
+            "seed_file": path.display().to_string(),
+            "public_key": public_key,
+            "fingerprint": fingerprint,
+        });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+    } else {
+        println!("seed file:   {} (owner-only)", path.display());
+        println!("public key:  {public_key}");
+        println!("fingerprint: {fingerprint}");
+        println!();
+        println!("Keep the seed offline and never commit it, then:");
+        println!("  1. pin the public key in crates/update-engine/keys/trust.json and rebuild");
+        println!("  2. confirm the pinned key with: devicelab update trust");
+        println!(
+            "  3. sign a release: devicelab update sign <manifest> --key-file {}",
+            path.display()
+        );
+    }
+    Ok(0)
+}
+
 /// Sign a manifest offline. The manifest is parsed first, so a typo is not
 /// signed into a release; the private seed is only read, never printed.
 fn update_sign(
@@ -2780,6 +2835,87 @@ mod tests {
     async fn update_trust_reports_the_embedded_state() {
         let trust = parse(&["devicelab", "update", "trust", "--json"]);
         assert_eq!(run(trust).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn update_keygen_writes_one_owner_only_seed_that_can_sign() {
+        let dir = tempfile::tempdir().unwrap();
+        let seed_file = dir.path().join("release.seed");
+
+        let keygen = parse(&[
+            "devicelab",
+            "update",
+            "keygen",
+            "--out",
+            seed_file.to_str().unwrap(),
+            "--json",
+        ]);
+        assert_eq!(run(keygen).await.unwrap(), 0);
+
+        let text = std::fs::read_to_string(&seed_file).unwrap();
+        let seed: [u8; 32] = devicelab_update_engine::decode_hex(&text, "seed")
+            .unwrap()
+            .try_into()
+            .unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = std::fs::metadata(&seed_file).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        // A second run must refuse and leave the first key byte-identical.
+        let again = parse(&[
+            "devicelab",
+            "update",
+            "keygen",
+            "--out",
+            seed_file.to_str().unwrap(),
+        ]);
+        assert!(matches!(
+            run(again).await,
+            Err(CliError::Update(
+                devicelab_update_engine::UpdateError::KeyFile(_)
+            ))
+        ));
+        assert_eq!(std::fs::read_to_string(&seed_file).unwrap(), text);
+
+        let source = update_manifest_source(&"b".repeat(64), 2048, &[("0.3.0", "stable")]);
+        let manifest = dir.path().join("update.json");
+        std::fs::write(&manifest, &source).unwrap();
+        let sign = parse(&[
+            "devicelab",
+            "update",
+            "sign",
+            manifest.to_str().unwrap(),
+            "--key-file",
+            seed_file.to_str().unwrap(),
+        ]);
+        assert_eq!(run(sign).await.unwrap(), 0);
+
+        let signature = std::fs::read_to_string(dir.path().join("update.json.sig")).unwrap();
+        devicelab_update_engine::verify_manifest(
+            source.as_bytes(),
+            signature.trim(),
+            &devicelab_update_engine::public_key_for(&seed),
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn update_keygen_rejects_a_missing_parent_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing/release.seed");
+        let keygen = parse(&[
+            "devicelab",
+            "update",
+            "keygen",
+            "--out",
+            path.to_str().unwrap(),
+        ]);
+        assert!(matches!(run(keygen).await, Err(CliError::Usage(_))));
+        assert!(!path.exists());
     }
 
     #[tokio::test]

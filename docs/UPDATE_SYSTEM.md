@@ -134,6 +134,9 @@ devicelab update install update.json --signature update.json.sig --key <hex> \
 devicelab update rollback --root ~/.local/share/devicelab
 devicelab update history --root ~/.local/share/devicelab --json
 
+# Offline release step: draw a new signing seed (owner-only, never printed)
+devicelab update keygen --out release.seed
+
 # Offline release step: sign a manifest with a 32-byte Ed25519 seed file
 devicelab update sign update.json --key-file release.key
 
@@ -189,6 +192,21 @@ Consequences, stated plainly:
 ### Generating a release key (owner procedure)
 
 Run this on an offline machine, not on the build host:
+
+```bash
+# Draw a seed from the operating-system CSPRNG. The file is created with mode
+# 0600, the command refuses to overwrite an existing path, and only the public
+# key and fingerprint are printed.
+devicelab update keygen --out release.seed
+```
+
+The seed file is the only copy of the private key. Move it to offline media,
+never commit it, and never paste it into a ticket or chat. `update keygen` does
+not print it, and a second run against the same path fails instead of
+replacing it.
+
+If you already hold an Ed25519 key in PEM form, convert the raw halves with
+OpenSSL instead:
 
 ```bash
 # Private key. Keep it offline; never commit it, never upload it.

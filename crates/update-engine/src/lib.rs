@@ -31,12 +31,14 @@ use sha2::{Digest, Sha256};
 
 pub mod download;
 pub mod install;
+pub mod keygen;
 
 pub use download::{StagedArtifact, download_release};
 pub use install::{
     BINARY_NAME, EXTRACT_LIMIT, HISTORY_FILE, HISTORY_SCHEMA, InstallEvent, InstallEventKind,
     InstallHistory, InstallOutcome, Installer, MAX_ENTRIES, extract_tar_gz, extract_tar_gz_capped,
 };
+pub use keygen::{SEED_LEN, generate_seed, write_seed_file};
 
 /// The only manifest schema this build understands.
 pub const MANIFEST_SCHEMA: u32 = 1;
@@ -74,6 +76,8 @@ pub enum UpdateError {
     Archive(String),
     /// Installation was refused or the install root could not be updated.
     Install(String),
+    /// A signing key file could not be created or would be overwritten.
+    KeyFile(String),
 }
 
 impl fmt::Display for UpdateError {
@@ -117,6 +121,7 @@ impl fmt::Display for UpdateError {
             Self::Download(reason) => write!(f, "download failed: {reason}"),
             Self::Archive(reason) => write!(f, "release archive is not usable: {reason}"),
             Self::Install(reason) => write!(f, "installation refused: {reason}"),
+            Self::KeyFile(reason) => write!(f, "signing key refused: {reason}"),
         }
     }
 }

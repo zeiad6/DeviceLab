@@ -16,11 +16,13 @@ has been created or signed; versions below describe repository states.
   `.part` resume and full-file hash, a licence gate for the non-Apache 3B
   model, and `ai serve` supervising `llama-server` on loopback with a health
   deadline, a log tail on failure, and kill-on-drop.
-- **Portable updater** (`crates/update-engine`): `update download|install|
-  rollback|history` and `update sign`. Downloads resume and are hash-pinned;
-  install extracts under `versions/<version>/` with traversal/link/device/
-  expansion guards and writes `install.json` atomically; the previous version
-  stays for an explicit rollback.
+- **Portable updater** (`crates/update-engine`): `update keygen`, `update
+  download|install|rollback|history` and `update sign`. `keygen` draws the seed
+  from the OS CSPRNG, writes it once with mode `0600`, refuses to overwrite an
+  existing file, and prints only the public key and fingerprint. Downloads
+  resume and are hash-pinned; install extracts under `versions/<version>/` with
+  traversal/link/device/expansion guards and writes `install.json` atomically;
+  the previous version stays for an explicit rollback.
 - **Linux packaging**: `scripts/package/package-linux.sh` builds `.tar.gz`,
   `.deb`, `.rpm`, a CycloneDX SBOM and `SHA256SUMS`;
   `make-release-manifest.py` hashes the artifacts that will be published; the
