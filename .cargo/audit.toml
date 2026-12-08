@@ -1,0 +1,6 @@
+# `cargo audit` reads this file. The same advisory is ignored in deny.toml
+# for the same reason: chrono is unmaintained as a whole, has no known
+# vulnerability, and its replacement would change the serialised timestamp
+# format. Tracked in docs/security/SECURITY_AUDIT.md (finding F13).
+[advisories]
+ignore = ["RUSTSEC-2026-0543"]

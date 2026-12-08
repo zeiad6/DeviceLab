@@ -53,6 +53,52 @@ jobs:
       - name: Check
         run: cargo check --workspace --all-targets
 
+  package:
+    name: Linux packages and SBOM
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+      - uses: anchore/sbom-action/download-syft@v0
+      - name: Build release binary
+        run: cargo build --release --locked -p devicelab-cli --bin devicelab
+      - name: Build packages
+        run: scripts/package/package-linux.sh --out target/dist
+      - name: Verify packages
+        run: |
+          set -euo pipefail
+          dpkg-deb -c target/dist/*.deb | grep -q 'usr/bin/devicelab'
+          rpm -qlp target/dist/*.rpm | grep -q '^/usr/bin/devicelab$'
+          tar -tzf target/dist/*.tar.gz | grep -q '^devicelab-[^/]*/devicelab$'
+          test -s target/dist/*.cdx.json
+          (cd target/dist && sha256sum --check SHA256SUMS)
+      - name: Write a manifest from the artifacts
+        run: |
+          scripts/package/make-release-manifest.py \
+            --dir target/dist --version "$(target/release/devicelab --version | awk '{print $2}')" \
+            --base-url https://updates.example.invalid/stable \
+            --out target/dist/update.json
+          python3 - <<'PY'
+          import json
+          manifest = json.load(open("target/dist/update.json", encoding="utf-8"))
+          assert manifest["schema"] == 1, manifest
+          assert manifest["releases"], manifest
+          for release in manifest["releases"]:
+              assert release["sha256"].isalnum() and len(release["sha256"]) == 64
+              assert release["bytes"] > 0
+          print("manifest entries:", [r["platform"] for r in manifest["releases"]])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: devicelab-linux-packages
+          path: target/dist/*
+          if-no-files-found: error
+
   supply-chain:
     name: Dependency and licence audit
     runs-on: ubuntu-latest

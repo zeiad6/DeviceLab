@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=DeviceLab
+GenericName=Hardware Inspection
+Comment=Inspect hardware and produce evidence-backed diagnostic reports
+Exec=devicelab serve
+Icon=devicelab
+Terminal=true
+Categories=System;Monitor;Utility;
+Keywords=hardware;diagnostics;inspection;benchmark;smart;
+StartupNotify=false

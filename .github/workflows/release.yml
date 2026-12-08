@@ -1,16 +1,29 @@
-name: Release build
+name: Release candidate
 
-# Manual only. This workflow builds and checksums artifacts; it does not
-# publish, create a release, or sign anything. Attaching the artifacts to a
-# release is a human decision made after the owner reviews the run.
+# Manual only. Produces Linux packages, an SBOM, a release manifest and a
+# detached Ed25519 signature, then uploads them as workflow artifacts.
+#
+# Nothing is published and no GitHub release is created: publication is a
+# human decision made after the owner reviews the artifacts. The signing key
+# lives only in the RELEASE_SIGNING_KEY repository secret and is deleted from
+# the runner before the job ends. Without that secret the job fails on
+# purpose: an unsigned build is a build, not a release.
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version being built (for artifact naming, e.g. 0.2.0)"
+        description: "Version being released; must match the binary (e.g. 0.3.0)"
         required: true
-        default: "0.2.0"
+      base_url:
+        description: "HTTPS prefix the archives will be served from"
+        required: true
+        default: "https://updates.zeidexsoft.com/stable"
+      channel:
+        description: "Update channel"
+        type: choice
+        options: [stable, beta, nightly]
+        default: stable
 
 permissions:
   contents: read
@@ -19,34 +32,44 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: Build linux-${{ matrix.arch }}
+  package:
+    name: Package linux-${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - arch: x86_64
             runner: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
           - arch: aarch64
             runner: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
 
       - name: Build release binary
-        run: cargo build --release --locked -p devicelab-cli --bin devicelab --target ${{ matrix.target }}
+        run: cargo build --release --locked -p devicelab-cli --bin devicelab
+
+      - name: Check the requested version matches the binary
+        run: |
+          set -euo pipefail
+          built=$(target/release/devicelab --version | awk '{print $2}')
+          if [ "$built" != "${{ inputs.version }}" ]; then
+            echo "::error::workflow version ${{ inputs.version }} does not match binary $built; bump Cargo.toml first"
+            exit 1
+          fi
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+      - uses: anchore/sbom-action/download-syft@v0
 
       - name: Smoke test
         run: |
           set -euo pipefail
-          binary="target/${{ matrix.target }}/release/devicelab"
-          "$binary" --version
+          binary=target/release/devicelab
           "$binary" run --simulate healthy-laptop --mode standard \
             --out target/smoke --format json --format pdf --format xlsx \
             --db target/smoke/devicelab.db
@@ -55,43 +78,107 @@ jobs:
           test "$(find target/smoke -name '*.pdf' | wc -l)" -eq 1
           test "$(find target/smoke -name '*.xlsx' | wc -l)" -eq 1
 
-      - name: Assemble artifact
+      - name: Package
+        run: |
+          scripts/package/package-linux.sh \
+            --version "${{ inputs.version }}" --out target/dist
+
+      - name: Verify package contents
         run: |
           set -euo pipefail
-          version="${{ inputs.version }}"
-          directory="devicelab-${version}-linux-${{ matrix.arch }}"
-          mkdir -p "target/dist/${directory}"
-          cp "target/${{ matrix.target }}/release/devicelab" "target/dist/${directory}/"
-          cp LICENSE NOTICE COPYRIGHT TRADEMARKS.md README.md "target/dist/${directory}/"
-          tar -C target/dist -czf "target/dist/${directory}.tar.gz" "${directory}"
-          cd target/dist
-          sha256sum "${directory}.tar.gz" > SHA256SUMS
-          cat SHA256SUMS
+          deb=$(ls target/dist/*.deb)
+          rpm=$(ls target/dist/*.rpm)
+          tarball=$(ls target/dist/*.tar.gz)
+          dpkg-deb -c "$deb" | grep -q 'usr/bin/devicelab'
+          rpm -qlp "$rpm" | grep -q '^/usr/bin/devicelab$'
+          tar -tzf "$tarball" | grep -q '^devicelab-[^/]*/devicelab$'
+          test -s target/dist/devicelab-"${{ inputs.version }}".cdx.json
+          (cd target/dist && sha256sum --check SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
         with:
-          name: devicelab-linux-${{ matrix.arch }}
+          name: devicelab-package-${{ matrix.arch }}
+          path: target/dist/*
+          if-no-files-found: error
+
+  sign:
+    name: Manifest and signature
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: devicelab-package-*
+          path: target/dist
+          merge-multiple: true
+
+      - name: Build the signer from source
+        run: cargo build --release --locked -p devicelab-cli --bin devicelab
+
+      - name: Write the release manifest
+        run: |
+          scripts/package/make-release-manifest.py \
+            --dir target/dist \
+            --version "${{ inputs.version }}" \
+            --base-url "${{ inputs.base_url }}" \
+            --channel "${{ inputs.channel }}" \
+            --out target/dist/update.json
+
+      - name: Sign the manifest
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_SIGNING_KEY:-}" ]; then
+            echo "::error::RELEASE_SIGNING_KEY is not set. Add the 64-hex-character Ed25519 seed as a repository secret, or sign the manifest offline and publish it by hand. See docs/PACKAGING.md."
+            exit 1
+          fi
+          key_file=$(mktemp)
+          trap 'shred -u "$key_file" 2>/dev/null || rm -f "$key_file"' EXIT
+          printf '%s' "$RELEASE_SIGNING_KEY" > "$key_file"
+          chmod 600 "$key_file"
+
+          target/release/devicelab update sign target/dist/update.json \
+            --key-file "$key_file" --json | tee target/dist/signing-report.json
+          public=$(python3 -c 'import json,sys; print(json.load(open("target/dist/signing-report.json"))["public_key"])')
+          printf '%s\n' "$public" > target/dist/release-key.pub
+          target/release/devicelab update verify target/dist/update.json \
+            --signature target/dist/update.json.sig --key "$public"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: devicelab-release-manifest
           path: |
-            target/dist/*.tar.gz
-            target/dist/SHA256SUMS
+            target/dist/update.json
+            target/dist/update.json.sig
+            target/dist/release-key.pub
+            target/dist/signing-report.json
           if-no-files-found: error
 
   notice:
     name: Artifact notice
-    needs: build
+    needs: [package, sign]
     runs-on: ubuntu-24.04
     steps:
       - name: State what these artifacts are
         run: |
           {
-            echo "## Unsigned artifacts"
+            echo "## Signed release candidate"
             echo ""
-            echo "These tarballs are build outputs, not a release."
+            echo "Version: \`${{ inputs.version }}\` · channel: \`${{ inputs.channel }}\`"
             echo ""
-            echo "- No Ed25519 manifest signature was produced."
-            echo "- No release key exists in this repository."
-            echo "- \`SHA256SUMS\` is a checksum, not a signature."
-            echo "- Publishing requires owner approval and an offline signing step."
+            echo "- \`update.json\` is the release manifest; every entry carries"
+            echo "  the byte length and SHA-256 of the archive actually built."
+            echo "- \`update.json.sig\` is a detached Ed25519 signature over the"
+            echo "  exact manifest bytes, checked by the workflow before upload."
+            echo "- \`release-key.pub\` is the public key. Compare its fingerprint"
+            echo "  with the key pinned in the shipped build."
+            echo "- Publishing requires owner approval; this workflow creates no"
+            echo "  GitHub release and uploads nothing outside Actions artifacts."
             echo ""
-            echo "See \`docs/PACKAGING_AND_DISTRIBUTION.md\` and \`docs/UPDATE_SYSTEM.md\`."
+            echo "See \`docs/PACKAGING.md\` and \`docs/UPDATE_SYSTEM.md\`."
           } >> "$GITHUB_STEP_SUMMARY"
