@@ -18,7 +18,7 @@ GitHub Actions runs are `IMPLEMENTED_NOT_VERIFIED`; local equivalents were run.
 
 | # | Requirement | Status | Evidence |
 |---|---|---|---|
-| R1 | Fix real defects in the existing 0.2.0 repository; deliver code, not a review document. | `IMPLEMENTED_AND_TESTED` | 13 fixed findings in [audit/FULL_REPOSITORY_AUDIT.md](audit/FULL_REPOSITORY_AUDIT.md), each with a commit or test; packaging and the update path were executed, not sketched. |
+| R1 | Fix real defects in the existing 0.2.0 repository; deliver code, not a review document. | `IMPLEMENTED_AND_TESTED` | 14 fixed findings in [audit/FULL_REPOSITORY_AUDIT.md](audit/FULL_REPOSITORY_AUDIT.md), each with a commit or test; packaging and the update path were executed, not sketched. |
 | R2 | Keep the Rust core architecture (workspace, crates, adapters) | `IMPLEMENTED_AND_TESTED` | 21 workspace members; `cargo metadata` resolves; `cargo test --workspace --locked` passes. |
 | R3 | Preserve Apache-2.0, `NOTICE`, ZeidexSoft attribution and trademarks | `IMPLEMENTED_AND_TESTED` | `LICENSE`, `NOTICE`, `TRADEMARKS.md`, `[workspace.metadata.devicelab]`; no licence text changed; no "Patent Pending" string anywhere. |
 | R4 | Never claim untested platform or locale support; use the five status labels | `IMPLEMENTED_AND_TESTED` | Windows/macOS labelled `IMPLEMENTED_NOT_VERIFIED`; 14 locales labelled Draft; `STATUS.md` and this table use the labels; CI checks docs links. |
