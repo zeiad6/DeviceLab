@@ -19,7 +19,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use devicelab_database::{Database, DbError, RunRow, StoredReport};
+use devicelab_database::{BenchmarkRow, Database, DbError, RunDetail, RunRow, StoredReport};
 use devicelab_i18n::{Catalogue, Coverage, TextDirection};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -28,12 +28,19 @@ use tower_http::compression::CompressionLayer;
 /// Version of the HTTP contract.
 pub const API_VERSION: u32 = 1;
 
-/// The whole UI is one file so the binary has no runtime asset directory.
+/// The console is three embedded files so the binary needs no asset directory.
 pub const UI_HTML: &str = include_str!("../ui/index.html");
+pub const UI_CSS: &str = include_str!("../ui/app.css");
+pub const UI_JS: &str = include_str!("../ui/app.js");
+pub const BRAND_MARK: &str = include_str!("../../../assets/branding/mark.svg");
+pub const BRAND_FAVICON: &str = include_str!("../../../assets/branding/favicon.svg");
 
-const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self' 'unsafe-inline'; \
-     style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; \
-     font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'";
+/// No inline script or style is allowed: the console externalises both, so a
+/// stored device string can never become executable markup.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; \
+     style-src 'self'; img-src 'self' data:; connect-src 'self'; \
+     font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; \
+     frame-ancestors 'none'";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -83,6 +90,46 @@ struct Inner {
     reports_dir: Option<PathBuf>,
     started: Instant,
     db_label: String,
+    capabilities: Capabilities,
+}
+
+/// Which optional external helpers this build can actually invoke. Reported by
+/// the console so a missing tool is a visible gap rather than a silent failure.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Capabilities {
+    pub smartctl: bool,
+    pub chromium: bool,
+    pub llama_server: bool,
+    pub pdf_native: bool,
+    pub real_hardware: bool,
+}
+
+fn find_in_path(name: &str) -> bool {
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path).any(|dir| {
+        let candidate = dir.join(name);
+        candidate.is_file()
+    })
+}
+
+impl Capabilities {
+    /// Probe the environment once. This reads `PATH` only; it never executes a
+    /// helper to decide whether the helper exists.
+    fn probe() -> Self {
+        Self {
+            smartctl: find_in_path("smartctl"),
+            chromium: find_in_path("chromium")
+                || find_in_path("chromium-browser")
+                || find_in_path("google-chrome")
+                || find_in_path("google-chrome-stable"),
+            llama_server: find_in_path("llama-server") || find_in_path("llama-server.exe"),
+            // The native PDF writer is compiled in, so this is a build fact.
+            pdf_native: true,
+            real_hardware: cfg!(target_os = "linux"),
+        }
+    }
 }
 
 /// Shared server state. Cheap to clone; the database is behind one mutex
@@ -117,6 +164,7 @@ impl ApiState {
                 reports_dir,
                 started: Instant::now(),
                 db_label: db_label.into(),
+                capabilities: Capabilities::probe(),
             }),
         })
     }
@@ -141,11 +189,18 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/health", get(health))
         .route("/api/summary", get(summary))
         .route("/api/runs", get(runs))
+        .route("/api/runs/{run_id}", get(run_detail))
         .route("/api/runs/{run_id}/reports", get(run_reports))
+        .route("/api/benchmarks", get(benchmarks))
+        .route("/api/system", get(system))
         .route("/api/reports/{report_id}/{format}", get(report_file))
         .route("/api/definitions", get(definitions))
         .route("/api/locales", get(locales))
         .route("/api/i18n/{locale}", get(i18n))
+        .route("/app.css", get(stylesheet))
+        .route("/app.js", get(script))
+        .route("/brand/mark.svg", get(mark))
+        .route("/brand/favicon.svg", get(favicon))
         .fallback(spa)
         .layer(middleware::from_fn(security_headers))
         .layer(CompressionLayer::new())
@@ -189,15 +244,37 @@ async fn spa(uri: Uri) -> Response {
         )
             .into_response();
     }
+    asset(UI_HTML, "text/html; charset=utf-8")
+}
+
+/// One embedded asset with an explicit type. `no-store` keeps a rebuilt binary
+/// from serving the previous console out of a browser cache.
+fn asset(body: &'static str, content_type: &'static str) -> Response {
     (
         StatusCode::OK,
         [
-            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-store"),
+            (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
         ],
-        UI_HTML,
+        body,
     )
         .into_response()
+}
+
+async fn stylesheet() -> Response {
+    asset(UI_CSS, "text/css; charset=utf-8")
+}
+
+async fn script() -> Response {
+    asset(UI_JS, "text/javascript; charset=utf-8")
+}
+
+async fn mark() -> Response {
+    asset(BRAND_MARK, "image/svg+xml")
+}
+
+async fn favicon() -> Response {
+    asset(BRAND_FAVICON, "image/svg+xml")
 }
 
 // ---------------------------------------------------------------------------
@@ -308,14 +385,121 @@ async fn run_reports(
     State(state): State<ApiState>,
     UrlPath(run_id): UrlPath<String>,
 ) -> Result<Json<Vec<StoredReport>>, ApiError> {
-    if run_id.len() > 64
-        || !run_id
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-')
-    {
+    if !valid_run_id(&run_id) {
         return Err(ApiError::BadRequest("malformed run id".to_owned()));
     }
     Ok(Json(state.lock()?.list_reports(&run_id)?))
+}
+
+fn valid_run_id(run_id: &str) -> bool {
+    run_id.len() <= 64
+        && !run_id.is_empty()
+        && run_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+async fn run_detail(
+    State(state): State<ApiState>,
+    UrlPath(run_id): UrlPath<String>,
+) -> Result<Json<RunDetail>, ApiError> {
+    if !valid_run_id(&run_id) {
+        return Err(ApiError::BadRequest("malformed run id".to_owned()));
+    }
+    let detail = state
+        .lock()?
+        .run_detail(&run_id)?
+        .ok_or_else(|| ApiError::NotFound("no such run".to_owned()))?;
+    Ok(Json(detail))
+}
+
+#[derive(Debug, Deserialize)]
+struct BenchmarkQuery {
+    limit: Option<u32>,
+}
+
+async fn benchmarks(
+    State(state): State<ApiState>,
+    query: Result<Query<BenchmarkQuery>, QueryRejection>,
+) -> Result<Json<Vec<BenchmarkRow>>, ApiError> {
+    let limit = query
+        .map(|Query(query)| query.limit.unwrap_or(50).clamp(1, 500))
+        .map_err(|error| ApiError::BadRequest(error.body_text()))?;
+    Ok(Json(state.lock()?.list_benchmarks(limit)?))
+}
+
+#[derive(Debug, Serialize)]
+struct PlatformSupport {
+    code: &'static str,
+    adapter: bool,
+    status: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+struct SystemInfo {
+    product: &'static str,
+    version: &'static str,
+    api: u32,
+    developer: &'static str,
+    website: &'static str,
+    licence: &'static str,
+    os: &'static str,
+    arch: &'static str,
+    build_profile: &'static str,
+    capabilities: Capabilities,
+    platforms: Vec<PlatformSupport>,
+    tests: usize,
+    locales: usize,
+}
+
+async fn system(State(state): State<ApiState>) -> Json<SystemInfo> {
+    Json(SystemInfo {
+        product: "DeviceLab",
+        version: env!("CARGO_PKG_VERSION"),
+        api: API_VERSION,
+        developer: "ZeidexSoft",
+        website: "https://zeidexsoft.com",
+        licence: "Apache-2.0",
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        build_profile: if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        },
+        capabilities: state.inner.capabilities,
+        platforms: vec![
+            PlatformSupport {
+                code: "LINUX",
+                adapter: cfg!(target_os = "linux"),
+                status: if cfg!(target_os = "linux") {
+                    "verified_on_this_host"
+                } else {
+                    "compiled_out"
+                },
+            },
+            PlatformSupport {
+                code: "WINDOWS",
+                adapter: cfg!(target_os = "windows"),
+                status: if cfg!(target_os = "windows") {
+                    "adapter_present"
+                } else {
+                    "compiled_out"
+                },
+            },
+            PlatformSupport {
+                code: "MACOS",
+                adapter: cfg!(target_os = "macos"),
+                status: if cfg!(target_os = "macos") {
+                    "adapter_present"
+                } else {
+                    "compiled_out"
+                },
+            },
+        ],
+        tests: devicelab_diagnostic_core::definitions().len(),
+        locales: state.inner.locales.len(),
+    })
 }
 
 async fn report_file(

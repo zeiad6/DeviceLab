@@ -331,6 +331,101 @@ pub struct RunRow {
     pub issues: i64,
 }
 
+/// Device identity joined onto a stored run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StoredDevice {
+    pub manufacturer: Option<String>,
+    pub model: Option<String>,
+    pub serial_redacted: Option<String>,
+    pub platform: String,
+    pub device_class: String,
+    pub os_version: String,
+}
+
+/// One measurement as stored.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MeasurementRow {
+    pub name: String,
+    pub value: f64,
+    pub unit: String,
+    pub source: String,
+    pub captured_at: String,
+}
+
+/// One evidence record as stored, with its payload hash re-checked on read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EvidenceRow {
+    pub evidence_id: String,
+    pub kind: String,
+    pub description: String,
+    pub sha256: String,
+    pub bytes_len: i64,
+    pub path: Option<String>,
+    pub has_payload: bool,
+    /// True when the stored payload still hashes to `sha256`. A row without a
+    /// payload cannot be verified and reports `None`, never `true`.
+    pub payload_valid: Option<bool>,
+    pub captured_at: String,
+}
+
+/// One test result with its measurements and evidence.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ResultRow {
+    pub id: i64,
+    pub test_id: String,
+    pub component: String,
+    pub status: String,
+    pub confidence: f64,
+    pub duration_ms: i64,
+    pub started_at: String,
+    pub finished_at: String,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+    pub notes: Vec<String>,
+    pub measurements: Vec<MeasurementRow>,
+    pub evidence: Vec<EvidenceRow>,
+}
+
+/// The stored assessment for a run.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AssessmentRow {
+    pub overall: Option<f64>,
+    pub grade: String,
+    pub coverage: f64,
+    pub confidence: f64,
+    pub critical_failures: Vec<String>,
+    pub components: serde_json::Value,
+    pub findings: serde_json::Value,
+    pub created_at: String,
+}
+
+/// Everything the console needs for one inspection, read from the database.
+#[derive(Debug, Clone, Serialize)]
+pub struct RunDetail {
+    pub id: String,
+    pub device: StoredDevice,
+    pub mode: String,
+    pub started_at: String,
+    pub finished_at: String,
+    pub cancelled: bool,
+    pub aborted_reason: Option<String>,
+    pub orchestrator_version: String,
+    pub coverage: f64,
+    pub results: Vec<ResultRow>,
+    pub assessment: Option<AssessmentRow>,
+    pub reports: Vec<StoredReport>,
+}
+
+/// One anonymous benchmark record.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BenchmarkRow {
+    pub benchmark: String,
+    pub score: f64,
+    pub unit: String,
+    pub conditions: serde_json::Value,
+    pub created_at: String,
+}
+
 /// A stored report rendition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StoredReport {
@@ -688,6 +783,230 @@ impl Database {
         rows.next().transpose().map_err(DbError::from)
     }
 
+    /// Full detail for one run: identity, results, measurements, evidence,
+    /// assessment and renditions. Returns `None` for an unknown run id.
+    pub fn run_detail(&self, run_id: &str) -> Result<Option<RunDetail>, DbError> {
+        let header = self
+            .conn
+            .query_row(
+                "SELECT r.id, d.manufacturer, d.model, d.serial_redacted, d.platform, \
+                        d.device_class, d.os_version, r.mode, r.started_at, r.finished_at, \
+                        r.cancelled, r.aborted_reason, r.orchestrator_version, r.coverage \
+                 FROM test_runs r JOIN devices d ON d.id = r.device_id WHERE r.id = ?1",
+                [run_id],
+                |row| {
+                    Ok(RunDetail {
+                        id: row.get(0)?,
+                        device: StoredDevice {
+                            manufacturer: row.get(1)?,
+                            model: row.get(2)?,
+                            serial_redacted: row.get(3)?,
+                            platform: row.get(4)?,
+                            device_class: row.get(5)?,
+                            os_version: row.get(6)?,
+                        },
+                        mode: row.get(7)?,
+                        started_at: row.get(8)?,
+                        finished_at: row.get(9)?,
+                        cancelled: row.get::<_, i64>(10)? != 0,
+                        aborted_reason: row.get(11)?,
+                        orchestrator_version: row.get(12)?,
+                        coverage: row.get(13)?,
+                        results: Vec::new(),
+                        assessment: None,
+                        reports: Vec::new(),
+                    })
+                },
+            )
+            .optional()?;
+        let Some(mut detail) = header else {
+            return Ok(None);
+        };
+        detail.results = self.run_results(run_id)?;
+        detail.assessment = self.run_assessment(run_id)?;
+        detail.reports = self.list_reports(run_id)?;
+        Ok(Some(detail))
+    }
+
+    fn run_results(&self, run_id: &str) -> Result<Vec<ResultRow>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT id, test_id, component, status, confidence, duration_ms, started_at, \
+                    finished_at, error_code, error_message, notes_json \
+             FROM test_results WHERE run_id = ?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map([run_id], |row| {
+            let notes_json: String = row.get(10)?;
+            Ok(ResultRow {
+                id: row.get(0)?,
+                test_id: row.get(1)?,
+                component: row.get(2)?,
+                status: row.get(3)?,
+                confidence: row.get(4)?,
+                duration_ms: row.get(5)?,
+                started_at: row.get(6)?,
+                finished_at: row.get(7)?,
+                error_code: row.get(8)?,
+                error_message: row.get(9)?,
+                notes: serde_json::from_str(&notes_json).unwrap_or_default(),
+                measurements: Vec::new(),
+                evidence: Vec::new(),
+            })
+        })?;
+        let mut results = Vec::new();
+        for row in rows {
+            results.push(row?);
+        }
+        for result in &mut results {
+            result.measurements = self.result_measurements(result.id)?;
+            result.evidence = self.result_evidence(result.id)?;
+        }
+        Ok(results)
+    }
+
+    fn result_measurements(&self, result_id: i64) -> Result<Vec<MeasurementRow>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT name, value, unit, source, captured_at FROM measurements \
+             WHERE result_id = ?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map([result_id], |row| {
+            Ok(MeasurementRow {
+                name: row.get(0)?,
+                value: row.get(1)?,
+                unit: row.get(2)?,
+                source: row.get(3)?,
+                captured_at: row.get(4)?,
+            })
+        })?;
+        let mut measurements = Vec::new();
+        for row in rows {
+            measurements.push(row?);
+        }
+        Ok(measurements)
+    }
+
+    fn result_evidence(&self, result_id: i64) -> Result<Vec<EvidenceRow>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT evidence_id, kind, description, sha256, bytes_len, path, payload, captured_at \
+             FROM evidence_files WHERE result_id = ?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map([result_id], |row| {
+            let payload: Option<String> = row.get(6)?;
+            let sha256: String = row.get(3)?;
+            Ok(EvidenceRow {
+                evidence_id: row.get(0)?,
+                kind: row.get(1)?,
+                description: row.get(2)?,
+                sha256: sha256.clone(),
+                bytes_len: row.get(4)?,
+                path: row.get(5)?,
+                has_payload: payload.is_some(),
+                payload_valid: payload
+                    .as_deref()
+                    .map(|body| sha256_hex(body.as_bytes()) == sha256),
+                captured_at: row.get(7)?,
+            })
+        })?;
+        let mut evidence = Vec::new();
+        for row in rows {
+            evidence.push(row?);
+        }
+        Ok(evidence)
+    }
+
+    fn run_assessment(&self, run_id: &str) -> Result<Option<AssessmentRow>, DbError> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT overall_score, grade, coverage, confidence, critical_failures_json, \
+                        components_json, findings_json, created_at \
+                 FROM health_assessments WHERE run_id = ?1 ORDER BY id DESC LIMIT 1",
+                [run_id],
+                |row| {
+                    let critical: String = row.get(4)?;
+                    let components: String = row.get(5)?;
+                    let findings: String = row.get(6)?;
+                    Ok(AssessmentRow {
+                        overall: row.get(0)?,
+                        grade: row.get(1)?,
+                        coverage: row.get(2)?,
+                        confidence: row.get(3)?,
+                        critical_failures: serde_json::from_str(&critical).unwrap_or_default(),
+                        components: serde_json::from_str(&components)
+                            .unwrap_or(serde_json::Value::Null),
+                        findings: serde_json::from_str(&findings)
+                            .unwrap_or(serde_json::Value::Null),
+                        created_at: row.get(7)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
+    }
+
+    /// Most recent anonymous benchmark records.
+    pub fn list_benchmarks(&self, limit: u32) -> Result<Vec<BenchmarkRow>, DbError> {
+        let mut statement = self.conn.prepare(
+            "SELECT benchmark, score, unit, conditions_json, created_at \
+             FROM benchmark_records ORDER BY id DESC LIMIT ?1",
+        )?;
+        let rows = statement.query_map([i64::from(limit)], |row| {
+            let conditions: String = row.get(3)?;
+            Ok(BenchmarkRow {
+                benchmark: row.get(0)?,
+                score: row.get(1)?,
+                unit: row.get(2)?,
+                conditions: serde_json::from_str(&conditions).unwrap_or(serde_json::Value::Null),
+                created_at: row.get(4)?,
+            })
+        })?;
+        let mut records = Vec::new();
+        for row in rows {
+            records.push(row?);
+        }
+        Ok(records)
+    }
+
+    /// Row id of the most recently stored device, used to attach benchmark
+    /// records to the device that was inspected.
+    pub fn latest_device_id(&self) -> Result<Option<i64>, DbError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id FROM devices ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Persist one benchmark metric. `conditions` records the measurement
+    /// context (threads, buffer size, suite version) so two scores are never
+    /// compared without it.
+    pub fn save_benchmark(
+        &self,
+        device_id: Option<i64>,
+        run_id: Option<&str>,
+        benchmark: &str,
+        score: f64,
+        unit: &str,
+        conditions: &serde_json::Value,
+    ) -> Result<(), DbError> {
+        self.conn.execute(
+            "INSERT INTO benchmark_records (device_id, run_id, benchmark, score, unit, conditions_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                device_id,
+                run_id,
+                benchmark,
+                score,
+                unit,
+                serde_json::to_string(conditions)?,
+                now_iso(),
+            ],
+        )?;
+        Ok(())
+    }
+
     pub fn record_software_version(&self, component: &str, version: &str) -> Result<(), DbError> {
         self.conn.execute(
             "INSERT INTO software_versions (component, version, installed_at) VALUES (?1, ?2, ?3)",
@@ -976,6 +1295,94 @@ mod tests {
             )
             .unwrap();
         assert!(!database.verify_audit_chain().unwrap().valid);
+    }
+
+    #[test]
+    fn run_detail_reads_results_measurements_evidence_and_assessment() {
+        let mut database = Database::open_in_memory().unwrap();
+        let run = sample_run();
+        database.save_run(&run).unwrap();
+        let assessment =
+            devicelab_scoring_engine::assess(&run.outcomes, devicelab_common::DeviceClass::Laptop);
+        database
+            .save_assessment(run.run_id, &assessment, "[]")
+            .unwrap();
+        database
+            .save_report(&ReportRecord {
+                id: Uuid::new_v4(),
+                run_id: run.run_id,
+                format: "json".into(),
+                path: Some("report.json".into()),
+                sha256: "a".repeat(64),
+                fingerprint: "b".repeat(64),
+            })
+            .unwrap();
+
+        let detail = database
+            .run_detail(&run.run_id.to_string())
+            .unwrap()
+            .expect("stored run");
+        assert_eq!(detail.device.model.as_deref(), Some("SimBook"));
+        assert_eq!(detail.mode, "STANDARD");
+        assert_eq!(detail.results.len(), 1);
+        let result = &detail.results[0];
+        assert_eq!(result.test_id, "cpu.identify");
+        assert_eq!(result.status, "PASS");
+        assert_eq!(result.measurements.len(), 1);
+        assert!((result.measurements[0].value - 8.0).abs() < f64::EPSILON);
+        assert_eq!(result.evidence.len(), 1);
+        assert_eq!(result.evidence[0].payload_valid, Some(true));
+        assert!(detail.assessment.is_some());
+        assert_eq!(detail.reports.len(), 1);
+    }
+
+    #[test]
+    fn tampered_evidence_payload_is_reported_invalid() {
+        let mut database = Database::open_in_memory().unwrap();
+        let run = sample_run();
+        database.save_run(&run).unwrap();
+        database
+            .conn
+            .execute(
+                "UPDATE evidence_files SET payload = '{\"cores\":16}' WHERE rowid = 1",
+                [],
+            )
+            .unwrap();
+        let detail = database
+            .run_detail(&run.run_id.to_string())
+            .unwrap()
+            .unwrap();
+        assert_eq!(detail.results[0].evidence[0].payload_valid, Some(false));
+    }
+
+    #[test]
+    fn unknown_run_detail_is_none() {
+        let database = Database::open_in_memory().unwrap();
+        assert!(database.run_detail("no-such-run").unwrap().is_none());
+    }
+
+    #[test]
+    fn benchmark_records_round_trip() {
+        let mut database = Database::open_in_memory().unwrap();
+        let run = sample_run();
+        database.save_run(&run).unwrap();
+        let device_id = database.latest_device_id().unwrap();
+        assert!(device_id.is_some());
+        database
+            .save_benchmark(
+                device_id,
+                None,
+                "cpu.integer",
+                1234.5,
+                "Mops/s",
+                &serde_json::json!({"threads": 4, "suite": "1.0.0"}),
+            )
+            .unwrap();
+        let records = database.list_benchmarks(10).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].benchmark, "cpu.integer");
+        assert!((records[0].score - 1234.5).abs() < f64::EPSILON);
+        assert_eq!(records[0].conditions["threads"], 4);
     }
 
     #[test]

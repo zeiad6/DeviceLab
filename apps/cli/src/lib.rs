@@ -130,6 +130,9 @@ pub enum Commands {
         /// Write the JSON record here instead of stdout.
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
+        /// Also store the metrics in this inspection database.
+        #[arg(long, value_name = "DB")]
+        db: Option<PathBuf>,
     },
     /// Localisation coverage and message inspection.
     L10n {
@@ -389,7 +392,8 @@ pub async fn run(cli: Cli) -> Result<i32, CliError> {
             quick,
             storage_dir,
             out,
-        } => run_bench(&simulate, quick, storage_dir, out.as_deref()),
+            db,
+        } => run_bench(&simulate, quick, storage_dir, out.as_deref(), db.as_deref()),
         Commands::L10n { command } => match command {
             L10nCommands::Check { min_percent, json } => l10n_check(min_percent, json),
             L10nCommands::Dump { locale, json } => l10n_dump(&locale, json),
@@ -1037,6 +1041,7 @@ fn run_bench(
     quick: bool,
     storage_dir: Option<PathBuf>,
     out: Option<&Path>,
+    db: Option<&Path>,
 ) -> Result<i32, CliError> {
     use devicelab_benchmark_engine::{BenchConfig, run_all};
 
@@ -1055,6 +1060,70 @@ fn run_bench(
     let cancel = CancellationToken::new();
     let report = run_all(&config, provider.as_ref(), &cancel, simulated);
     let json = serde_json::to_string_pretty(&report)?;
+
+    if let Some(path) = db {
+        // Benchmark rows are evidence of a measurement session, so they are
+        // only written when the operator asks for persistence.
+        let database = devicelab_database::Database::open(path)?;
+        let device_id = database.latest_device_id()?;
+        let conditions = serde_json::json!({
+            "suite": report.bench_version,
+            "platform": report.platform,
+            "simulation": report.simulation,
+            "benchmark_id": report.id.to_string(),
+            "started_at": report.started_at.to_rfc3339(),
+        });
+        let mut stored = 0_usize;
+        if let Some(cpu) = &report.cpu {
+            for metric in [&cpu.integer_ops, &cpu.float_ops, &cpu.multi_thread_ops] {
+                database.save_benchmark(
+                    device_id,
+                    None,
+                    &metric.id,
+                    metric.stats.median,
+                    &metric.unit,
+                    &conditions,
+                )?;
+                stored += 1;
+            }
+        }
+        if let Some(memory) = &report.memory {
+            for metric in [
+                &memory.sequential_read,
+                &memory.sequential_write,
+                &memory.random_latency,
+            ] {
+                database.save_benchmark(
+                    device_id,
+                    None,
+                    &metric.id,
+                    metric.stats.median,
+                    &metric.unit,
+                    &conditions,
+                )?;
+                stored += 1;
+            }
+        }
+        if let Some(storage) = &report.storage {
+            for metric in [
+                &storage.sequential_write,
+                &storage.sequential_read,
+                &storage.random_read_iops,
+                &storage.random_read_p95_us,
+            ] {
+                database.save_benchmark(
+                    device_id,
+                    None,
+                    &metric.id,
+                    metric.stats.median,
+                    &metric.unit,
+                    &conditions,
+                )?;
+                stored += 1;
+            }
+        }
+        eprintln!("stored {stored} benchmark metric(s) in {}", path.display());
+    }
 
     if let Some(path) = out {
         if let Some(parent) = path.parent()

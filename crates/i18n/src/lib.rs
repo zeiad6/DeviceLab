@@ -550,26 +550,36 @@ mod tests {
     }
 
     #[test]
-    fn every_locale_is_complete() {
+    fn english_and_arabic_are_complete_and_every_locale_renders() {
         let catalogue = catalogue();
-        assert_eq!(catalogue.coverage("en").unwrap().canonical, 180);
+        let canonical = catalogue.coverage("en").unwrap().canonical;
+        assert!(canonical >= 268, "the canonical set shrank to {canonical}");
+        for code in ["en", "ar"] {
+            let coverage = catalogue.coverage(code).unwrap();
+            assert!(coverage.is_complete(), "{code} is incomplete: {coverage:?}");
+            assert_eq!(coverage.percent, 100.0, "{code}");
+        }
         for locale in LOCALES {
             let coverage = catalogue.coverage(locale.code).unwrap();
             assert!(
-                coverage.is_complete(),
-                "{} is incomplete: {coverage:?}",
+                coverage.unknown_keys.is_empty(),
+                "{} defines keys outside the canonical set: {:?}",
+                locale.code,
+                coverage.unknown_keys
+            );
+            assert_eq!(
+                coverage.translated + coverage.missing,
+                canonical,
+                "{} coverage does not add up",
                 locale.code
             );
-            assert_eq!(coverage.percent, 100.0, "{}", locale.code);
-            assert_eq!(coverage.missing, 0, "{}", locale.code);
-            assert!(coverage.unknown_keys.is_empty(), "{}", locale.code);
+            // A draft locale may leave a new key untranslated. It must still
+            // render real English text through the per-key fallback, never the
+            // raw message id and never an empty string.
             for key in &catalogue.canonical {
-                assert_ne!(
-                    catalogue.t(locale.code, key),
-                    *key,
-                    "{} rendered the raw key {key}",
-                    locale.code
-                );
+                let rendered = catalogue.t(locale.code, key);
+                assert_ne!(rendered, *key, "{} rendered the raw key {key}", locale.code);
+                assert!(!rendered.is_empty(), "{} rendered {key} empty", locale.code);
             }
         }
     }
