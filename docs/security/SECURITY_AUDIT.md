@@ -1,7 +1,7 @@
 # Security audit (internal)
 
-Date: 2026-12-07, updated 2026-12-08 after the first CI runs. Target: release
-`0.2.0`. This is a source-level review by the project author. It is **not** an independent penetration test, and no third
+Date: 2026-12-07, updated 2026-12-08 after the first CI runs and the 0.3.0
+hardening pass. Target: release `0.3.0`. This is a source-level review by the project author. It is **not** an independent penetration test, and no third
 party has reviewed this code.
 
 ## Scope
@@ -97,23 +97,27 @@ guarantee: the review was not adversarial beyond the author's own attempts.
 
 | Threat | Result |
 |---|---|
-| Malicious report opened in a browser | HTML is escaped on generation; a hand-crafted HTML report is a local file and outside the generator's control |
+| Malicious report opened in a browser | Generated HTML is escaped; stored report HTML is served under `sandbox; default-src 'none'`, so a hand-crafted file cannot script the console origin (F4) |
 | Malicious manifest or artifact | signature and hash checks; fail closed without a key |
 | Malicious plugin | signature, hash and API version checked; not executed |
 | Local attacker reading the database | possible with file access; no encryption (F5) |
 | Local attacker on loopback | can read the read-only console (F3) |
 | Remote attacker | no listening public interface; console refuses non-loopback bind (F2 caveat) |
 | Prompt injection through report strings | model has no tools and cannot change deterministic fields; ids and percentages validated |
-| Supply-chain compromise | pinned lockfile, `deny.toml`, `--locked` builds; no SBOM artifact yet |
+| Supply-chain compromise | pinned lockfile, `deny.toml`, `--locked` builds; the packaging script emits a CycloneDX SBOM |
 | Stolen release key | defeats update verification; custody is procedural (see `docs/UPDATE_SYSTEM.md`) |
 
 ## Recommendations, in order
 
-1. Add a nonce-based CSP and move the UI to an external bundle (F1).
+1. ~~Add a nonce-based CSP and move the UI to an external bundle (F1).~~
+   Closed in 0.3.0: the UI is external files and the CSP has no inline
+   exemption.
 2. Enforce loopback inside `api_server::serve`, not only the CLI (F2).
-3. Serve report files as `attachment`, or from a separate origin (F4).
-4. Produce an SBOM. `cargo-deny` and `cargo-audit` now run in CI and pass
-   (F11); give the secret scan a base ref so it actually scans (F9).
+3. ~~Serve report files as `attachment`, or from a separate origin (F4).~~
+   Closed in 0.3.0 with a `sandbox` policy that keeps reports viewable.
+4. ~~Produce an SBOM.~~ Done: `scripts/package/package-linux.sh` writes a
+   CycloneDX SBOM. `cargo-deny` and `cargo-audit` run in CI and pass (F11);
+   give the secret scan a base ref so it actually scans (F9).
 5. Decide on encryption at rest: document OS-level guidance or integrate
    SQLCipher (F5).
 6. If reports leave the machine, add publisher signing (F6); until then the

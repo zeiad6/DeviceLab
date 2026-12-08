@@ -34,16 +34,16 @@ On 2026-12-08, on aarch64 Ubuntu 26.04 (PRoot on Android), the script produced:
 
 | File | Bytes | SHA-256 |
 |---|---|---|
-| `devicelab-0.3.0-linux-aarch64.tar.gz` | 5,284,620 | `71c0241f5ba53f95a3ce816f24cc2ba95b28a43fa88902e86b6ff895692e22c9` |
-| `devicelab_0.3.0-1_arm64.deb` | 4,322,564 | `a6e355f856f1b64b19c77d8e034435e789b8167ca2b7032ee2ada7b2a72aa038` |
-| `devicelab-0.3.0-1.aarch64.rpm` | 4,322,801 | `07781f1e79861d47db6090533a999180db249c58d879f1fa742d4dd38a2704ac` |
-| `devicelab-0.3.0.cdx.json` | 431,902 | `2e4a0a36f40bb0c62047902a857be5084beac4e1189c54e0dd96e60e8e82630e` |
+| `devicelab-0.3.0-linux-aarch64.tar.gz` | 5,287,187 | `18e78204eba640a3be43da24b09555c4f621816051d103b5978e8ce8e2e6b76b` |
+| `devicelab_0.3.0-1_arm64.deb` | 4,323,742 | `3c59c5caa8508aac964ef1abde5d84745f09169541b9c8e645d7eea7fddde44b` |
+| `devicelab-0.3.0-1.aarch64.rpm` | 4,322,609 | `7715a73eceffd3f42015deb0fb0d0c22b7ef619a3db557c754a165537adc15ce` |
+| `devicelab-0.3.0.cdx.json` | 431,902 | `e5fc9cc84d24931dc9c58efef3d15576802b07d9468dbb51822f6c49075d5bf3` |
 
 `sha256sum --check SHA256SUMS` passes in `dist/`. `dpkg-deb -c` and `rpm -qlp`
 confirmed `/usr/bin/devicelab`, the desktop entry and icons at 48/128/256/512
 px; `tar -tzf` confirmed eight entries with the `devicelab` binary at the
 archive root. The release binary is 10,574,304 bytes with SHA-256
-`939ebd81d7869caded9889a40e34f3722e4437b656de3ac69eb4b478886c2fb0`.
+`45d9e710c58720b02655f0b6f03dce75000a7a1752ae0f95167963817da77949`.
 
 The AppImage was skipped because `appimagetool` is not installed on this host;
 CI builds it only when the tool is present, and no AppImage is claimed. The

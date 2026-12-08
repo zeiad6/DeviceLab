@@ -58,10 +58,10 @@ code.
 
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean.
-- `cargo test --workspace --locked`: **308 passed, 0 failed** across
+- `cargo test --workspace --locked`: **309 passed, 0 failed** across
   22 test binaries; 21 doc-test targets ran 0 tests.
 - Release build: `target/release/devicelab`, version `devicelab 0.3.0`,
-  10,574,304 bytes, SHA-256 `939ebd81d7869caded9889a40e34f3722e4437b656de3ac69eb4b478886c2fb0` — an identifier for one local
+  10,574,304 bytes, SHA-256 `45d9e710c58720b02655f0b6f03dce75000a7a1752ae0f95167963817da77949` — an identifier for one local
   build, not a published checksum.
 - Packages: see [PACKAGING.md](PACKAGING.md) for exact sizes and hashes.
 - Release-mode end-to-end: `run --simulate healthy-laptop` produced JSON, HTML,
@@ -80,6 +80,13 @@ code.
   [ai/AI_ARCHITECTURE.md](ai/AI_ARCHITECTURE.md).
 - Console screenshots: ten real captures from a four-run database, generated
   with forced reduced motion; see [ui/UI_AUDIT.md](ui/UI_AUDIT.md).
+- Report sandbox: a stored HTML report containing
+  `<script>document.title='pwned'</script>` was served with
+  `Content-Security-Policy: sandbox; default-src 'none'; style-src
+  'unsafe-inline'`; headless Chromium kept the document title and never set the
+  DOM marker, while the console itself still rendered (`Inspection overview`
+  present) under `script-src 'self'; style-src 'self'`. The packaged binary was
+  checked the same way.
 
 The suite covers: error codes, status honesty, HAL simulator profiles, every
 built-in test's PASS/WARNING/FAIL/NOT_AVAILABLE path, planning, orchestration,

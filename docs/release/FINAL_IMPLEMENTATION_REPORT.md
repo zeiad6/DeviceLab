@@ -43,11 +43,11 @@ scripts/package/package-linux.sh --out dist
 |---|---|
 | `cargo fmt --all -- --check` | clean |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | clean |
-| `cargo test --workspace --locked` | 308 passed, 0 failed, 22 binaries |
-| Release binary | `devicelab 0.3.0`, 10,574,304 bytes, SHA-256 `939ebd81d7869caded9889a40e34f3722e4437b656de3ac69eb4b478886c2fb0` |
-| Portable tarball | 5,284,620 bytes |
-| `.deb` | 4,322,564 bytes |
-| `.rpm` | 4,322,801 bytes |
+| `cargo test --workspace --locked` | 309 passed, 0 failed, 22 binaries |
+| Release binary | `devicelab 0.3.0`, 10,574,304 bytes, SHA-256 `45d9e710c58720b02655f0b6f03dce75000a7a1752ae0f95167963817da77949` |
+| Portable tarball | 5,287,187 bytes |
+| `.deb` | 4,323,742 bytes |
+| `.rpm` | 4,322,609 bytes |
 | SBOM | 431,902 bytes |
 | Package contents | `dpkg-deb -c`, `rpm -qlp` and `tar -tzf` all show `/usr/bin/devicelab` or the staged `devicelab-0.3.0-linux-aarch64/devicelab` |
 | Checksums | `sha256sum --check SHA256SUMS` passes inside `dist/` |
@@ -73,6 +73,12 @@ Real runs, not sketches:
   tarball's size and SHA-256. The key was deleted afterwards.
 - Ten console screenshots captured from a real four-run database with forced
   reduced motion; see [../ui/UI_AUDIT.md](../ui/UI_AUDIT.md).
+- Report-sandbox check: a crafted HTML report with
+  `<script>document.title='pwned'</script>` was served with
+  `Content-Security-Policy: sandbox; default-src 'none'`; headless Chromium kept
+  its title and did not set the DOM marker, while the console still rendered
+  under the strict `script-src 'self'` policy. The packaged binary served the
+  same header.
 
 ## What is genuinely new in 0.3.0
 
