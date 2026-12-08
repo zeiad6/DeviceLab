@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="DeviceLab by ZeidexSoft">
+<title>DeviceLab</title>
+<rect width="32" height="32" rx="6" fill="#0b0d0c"/>
+<rect x="3.25" y="3.25" width="25.5" height="25.5" rx="3" fill="none" stroke="#3a423d" stroke-width="1"/>
+<path d="M10 24V9h6" fill="none" stroke="#d97d3f" stroke-width="2.4" stroke-linejoin="miter"/>
+<path d="M16 24h6V9" fill="none" stroke="#d97d3f" stroke-width="2.4" stroke-linejoin="miter"/>
+<path d="M13 13h7M13 17h7M13 21h7" stroke="#8b9087" stroke-width="1" opacity=".9"/>
+</svg>
