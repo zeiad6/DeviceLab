@@ -24,31 +24,63 @@ scripts/package/package-linux.sh --version 0.3.0 --out dist
 ```
 
 The script reads the version from `[workspace.package]` when `--version` is
-omitted, normalises timestamps with `SOURCE_DATE_EPOCH` (last commit time by
-default) and refuses to run when `dpkg-deb`, `rpmbuild`, `syft`, `sha256sum` or
+omitted, exports `SOURCE_DATE_EPOCH` (last commit time by default) and refuses
+to run when `dpkg-deb`, `rpmbuild`, `syft`, `sha256sum`, `install`, `python3` or
 the release binary is missing.
 
 ### What has actually been run
 
-On 2026-12-08, on aarch64 Ubuntu 26.04 (PRoot on Android), the script produced:
+On 2026-12-08, on aarch64 Ubuntu 26.04 (PRoot on Android) and at commit
+`24f0538`, the script produced:
 
 | File | Bytes | SHA-256 |
 |---|---|---|
-| `devicelab-0.3.0-linux-aarch64.tar.gz` | 5,287,747 | `55ba2fd4ab02e129183096bde9ce21a2764337465a579002d638c15d6a1cfb56` |
-| `devicelab_0.3.0-1_arm64.deb` | 4,324,286 | `41686eb8fe4b75129f4bc3b0feff63624496df1f811c562ae9053219e17beadf` |
-| `devicelab-0.3.0-1.aarch64.rpm` | 4,323,769 | `9cf7178cd61ac4ba71fe4af15e49cc27e1b86cf02f506d08d4c04dd0aad0864e` |
-| `devicelab-0.3.0.cdx.json` | 431,902 | `361a679335bf97542f922c2a4bfb37a237bb8d707df81e862d6e3e35e7a62b91` |
+| `devicelab-0.3.0-linux-aarch64.tar.gz` | 5,287,794 | `21a1688004eee334a47b09cc737e04872cefebff2055b0bfb660fb588d274dc2` |
+| `devicelab_0.3.0-1_arm64.deb` | 4,324,324 | `19219ef4597cb1904fe5a6612c5b4005eadf36fc883cfde7bb438d5d5da9ad63` |
+| `devicelab-0.3.0-1.aarch64.rpm` | 4,323,873 | `ec82d477a3c2e4b932ce706119de626aad8039f53218f97064595e0c9a5dc157` |
+| `devicelab-0.3.0.cdx.json` | 431,904 | `c391df193e0bc3ce1ce7ee0c40c034bc462aec580dd41c2fd6a1619a7f91474e` |
 
 `sha256sum --check SHA256SUMS` passes in `dist/`. `dpkg-deb -c` and `rpm -qlp`
-confirmed `/usr/bin/devicelab`, the desktop entry and icons at 48/128/256/512
-px; `tar -tzf` confirmed eight entries with the `devicelab` binary at the
-archive root. The release binary is 10,639,840 bytes with SHA-256
+confirmed `/usr/bin/devicelab`, the desktop entry and icons (48/128/256/512 px
+in the deb, 256 px in the rpm); the rpm also carries `README.md` and
+`LICENSE`/`NOTICE` under `/usr/share/doc` and `/usr/share/licenses`;
+`tar -tzf` confirmed eight entries with the `devicelab` binary at the archive
+root. The release binary is 10,639,840 bytes with SHA-256
 `5e9bcb95f814961df3d855238d84fa008c6732abf9b86769d1eebf17de6f3c7c`.
 
+### Reproducibility
+
+Two consecutive runs of the script on the same binary and commit produced all
+five files byte-identical, exit 0 on each, and `sha256sum --check` passed. The
+hashes in the table above are the output of both runs.
+
+What makes it hold:
+
+- `SOURCE_DATE_EPOCH` is exported before packaging (last commit time unless the
+  caller overrides it). `dpkg-deb` and `rpmbuild` read it directly; for the
+  `.deb` that is the whole mechanism.
+- The rpm spec pins every buildroot mtime in `%install` and skips the
+  post-install (brp) stage. rpm 6.0.1 has no
+  `clamp_mtime_to_source_date_epoch` support — the macro is absent from the
+  binary and changing it had no effect — and `%doc`/`%license` copy after
+  `%install`, so the spec installs the documents explicitly. `BUILDTIME` is
+  `SOURCE_DATE_EPOCH` and `BUILDHOST` is fixed to `reproducible`.
+- Skipping brp also fixes a consistency defect: `brp-strip` used to rewrite the
+  binary only to refresh its mtime (payload digest `428becb7…`), even though
+  `Cargo.toml` sets `strip = "symbols"`. The rpm now carries the exact binary
+  the tarball and deb carry (`5e9bcb95…`).
+- syft's random `serialNumber`, wall-clock `metadata.timestamp` and root
+  `bom-ref` are replaced with deterministic values: a UUIDv5 over the version
+  and the `Cargo.lock` digest, the commit epoch, and a fixed root ref. Only
+  those fields change; the rest of the document is byte-for-byte as syft wrote
+  it, and the script fails if a field is not found exactly once.
+
+This proves packaging reproducibility for one binary. It does not prove that a
+rebuilt Rust binary is bit-identical; that separate check has not been done
+(see `KNOWN-LIMITATIONS.md` #73).
+
 The AppImage was skipped because `appimagetool` is not installed on this host;
-CI builds it only when the tool is present, and no AppImage is claimed. The
-same run used `SOURCE_DATE_EPOCH` from the last commit, so the archived mtimes
-are not the wall clock.
+CI builds it only when the tool is present, and no AppImage is claimed.
 
 ## The manifest and the signature
 

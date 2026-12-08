@@ -245,9 +245,11 @@ listed as fixed unless a command or test in this repository exercised it.
 71. **No performance budget test in CI.** Startup time, memory footprint and
     report generation time are not asserted.
 72. **Parallelism is bounded but untuned** for low-power devices.
-73. **Reproducible builds are not verified.** Two clean builds were not compared;
-    the binary hash is an identifier, not a reproducibility proof. The toolchain
-    file pins the channel, not a dated version.
+73. **A rebuilt binary is not proven reproducible.** Two packaging runs of the
+    same binary produced byte-identical `.tar.gz`, `.deb`, `.rpm`, SBOM and
+    `SHA256SUMS` (see `PACKAGING.md`), but the Rust binary was not rebuilt with a
+    second toolchain and compared; its hash identifies one local build. The
+    toolchain file pins the channel, not a dated version.
 
 ## Project process
 

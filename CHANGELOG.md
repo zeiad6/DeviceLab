@@ -27,6 +27,12 @@ has been created or signed; versions below describe repository states.
   `.deb`, `.rpm`, a CycloneDX SBOM and `SHA256SUMS`;
   `make-release-manifest.py` hashes the artifacts that will be published; the
   release workflow signs and verifies the manifest with `RELEASE_SIGNING_KEY`.
+  Packaging is reproducible for a fixed binary: two runs at `24f0538` produced
+  all five files byte-identical. `SOURCE_DATE_EPOCH` is exported, rpm payload
+  mtimes are pinned in the spec (rpm 6 has no clamp macro), the brp post-install
+  stage is skipped so the rpm carries the same binary as the deb and tarball,
+  and syft's serial, timestamp and root ref are pinned. The script also exits 0
+  when AppImage is absent instead of failing after writing every artifact.
 - **Windows and macOS providers** (`adapters/windows`, `adapters/macos`) on a
   shared `exec`/`json` HAL, with 18 and 15 fixture tests. Labelled
   `IMPLEMENTED_NOT_VERIFIED`: no hardware run, no installer.

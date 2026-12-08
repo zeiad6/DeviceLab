@@ -42,7 +42,7 @@ code.
 | macOS adapter | Implemented, not verified | system_profiler/sysctl/pmset/ioreg through `exec`; 15 fixture tests; never run on macOS |
 | Console | Done | seven hash-routed views, eight JSON endpoints, topology map/drawer, themes, RTL, reduced motion, print; loopback only, no authentication |
 | CLI | Done | detect/run/report/verify/definitions/runs/plugins/bench/l10n/ai/update/serve |
-| Packaging | Done | `.tar.gz`, `.deb`, `.rpm`, CycloneDX SBOM, `SHA256SUMS`; contents inspected; AppImage skipped because the tool is absent |
+| Packaging | Done | `.tar.gz`, `.deb`, `.rpm`, CycloneDX SBOM, `SHA256SUMS`; contents inspected; two runs at `24f0538` byte-identical; rpm carries the same binary as the deb/tarball; AppImage skipped because the tool is absent; a rebuilt binary was not compared |
 | Release signing | Done locally | `update sign` and a throwaway-key end-to-end run; production key `BLOCKED_WITH_REASON` |
 | CI workflows | Implemented, not verified | Linux validate, Windows/macOS check, package+SBOM, advisories/deny/secret scan, manual signed release; no push was made |
 
@@ -65,7 +65,10 @@ code.
 - Release build: `target/release/devicelab`, version `devicelab 0.3.0`,
   10,639,840 bytes, SHA-256 `5e9bcb95f814961df3d855238d84fa008c6732abf9b86769d1eebf17de6f3c7c` — an identifier for one local
   build, not a published checksum.
-- Packages: see [PACKAGING.md](PACKAGING.md) for exact sizes and hashes.
+- Packages: see [PACKAGING.md](PACKAGING.md) for exact sizes and hashes
+  (built at commit `24f0538`). Two consecutive runs produced byte-identical
+  `.tar.gz`, `.deb`, `.rpm`, SBOM and `SHA256SUMS`; each run exited 0 and
+  `sha256sum --check` passed.
 - Release-mode end-to-end: `run --simulate healthy-laptop` produced JSON, HTML,
   PDF, XLSX and CSV plus a database; `verify` returned `VERIFIED`.
 - Update demo with a throwaway key from `update keygen`: the seed file was
@@ -147,4 +150,6 @@ Open, and stated as open:
   the full history; the local equivalent ran, but this branch was not pushed);
 - measured accuracy targets (identity, seeded-fault detection, false-FAIL rate);
 - an independent security review;
-- fuzzing and reproducible-build verification.
+- fuzzing, and bit-reproducibility of a rebuilt Rust binary: packaging is
+  reproducible for a fixed binary, but the binary itself was not rebuilt and
+  compared.

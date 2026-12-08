@@ -45,12 +45,13 @@ scripts/package/package-linux.sh --out dist
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | clean |
 | `cargo test --workspace --locked` | 311 passed, 0 failed, 22 binaries |
 | Release binary | `devicelab 0.3.0`, 10,639,840 bytes, SHA-256 `5e9bcb95f814961df3d855238d84fa008c6732abf9b86769d1eebf17de6f3c7c` |
-| Portable tarball | 5,287,747 bytes |
-| `.deb` | 4,324,286 bytes |
-| `.rpm` | 4,323,769 bytes |
-| SBOM | 431,902 bytes |
+| Portable tarball | 5,287,794 bytes |
+| `.deb` | 4,324,324 bytes |
+| `.rpm` | 4,323,873 bytes |
+| SBOM | 431,904 bytes |
 | Package contents | `dpkg-deb -c`, `rpm -qlp` and `tar -tzf` all show `/usr/bin/devicelab` or the staged `devicelab-0.3.0-linux-aarch64/devicelab` |
 | Checksums | `sha256sum --check SHA256SUMS` passes inside `dist/` |
+| Reproducibility | two runs at `24f0538`: `.tar.gz`, `.deb`, `.rpm`, SBOM and `SHA256SUMS` byte-identical, exit 0 each |
 
 Real runs, not sketches:
 
@@ -93,6 +94,11 @@ Real runs, not sketches:
 - Release smoke on the packaged binary: `run --simulate healthy-laptop` wrote
   JSON/HTML/CSV and the database; `verify` returned `VERIFIED`, fingerprint
   matched and the evidence chain held 14 records.
+- Packaging: two consecutive runs at `24f0538` produced byte-identical
+  `.tar.gz`, `.deb`, `.rpm`, SBOM and `SHA256SUMS`, exit 0 each; the rpm's
+  payload digest for `/usr/bin/devicelab` equals the cargo binary and the
+  tarball/deb members (`5e9bcb95…`), because the spec no longer runs
+  `brp-strip`. The earlier rpm carried a rewritten binary.
 - Workflow static check: `actionlint` 1.7.12 reports no errors for all four
   workflow files.
 
@@ -131,9 +137,10 @@ ones that determine the verdict:
 3. **The 0.3.0 branch is unobserved on Actions.** The workflows ran green on
    `main` for the 0.2.0-era commits, but this branch was not pushed; the local
    equivalents ran. The secret scan's local full-history run is recorded below.
-4. **No independent security review, fuzzing, reproducible-build check or
-   third-party hardware validation.** The security document is an internal
-   source review.
+4. **No independent security review, fuzzing, rebuilt-binary reproducibility
+   check or third-party hardware validation.** Packaging is reproducible for a
+   fixed binary (two runs compared), but a rebuild of the Rust binary was not
+   compared. The security document is an internal source review.
 5. **Model prose quality is not measured.** The validator enforces grounding and
    shape, not writing quality.
 
