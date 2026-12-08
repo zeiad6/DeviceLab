@@ -63,8 +63,12 @@ has been created or signed; versions below describe repository states.
   emitted an empty `--since-commit --branch`, which trufflehog 3.100.1 rejects
   with `expected argument for flag '--since-commit'` (reproduced locally). The
   job now calls the pinned image directly and scans the full history on push
-  and schedule. A local full-history scan of this repository (18 commits, 695
-  chunks, 2,045,145 bytes) found no verified or unverified secrets.
+  and schedule, without `--only-verified`: a fixture with a synthetic
+  `ghp_...` token and `AKIA...` key produced `unverified_secrets: 1` (exit 183)
+  by default while the verified-only run exited 0, so the filter would hide
+  revoked credentials. A local full-history scan of this repository at
+  `d8eb6dc` (21 commits, 732 chunks, 2,060,711 bytes) found no verified or
+  unverified secrets; the PR-shaped invocation scanned 3 chunks / 782 bytes.
 
 ### Not done
 

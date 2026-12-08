@@ -89,9 +89,13 @@ code.
   DOM marker, while the console itself still rendered (`Inspection overview`
   present) under `script-src 'self'; style-src 'self'`. The packaged binary was
   checked the same way.
-- Secret scan: `trufflehog git` 3.100.1 over the full 18-commit history scanned
-  695 chunks / 2,045,145 bytes and found 0 verified and 0 unverified secrets
-  (exit 0); a `HEAD~1..HEAD` diff scan scanned 8 chunks / 3,791 bytes. The
+- Secret scan: `trufflehog git` 3.100.1 over the full history at `d8eb6dc`
+  (21 commits) scanned 732 chunks / 2,060,711 bytes and found 0 verified and 0
+  unverified secrets (exit 0); the PR-shaped invocation scanned 3 chunks /
+  782 bytes. The workflow runs without `--only-verified`, because a fixture
+  with a synthetic `ghp_...` token and `AKIA...` key reported
+  `unverified_secrets: 1` and exit 183 by default while the verified-only run
+  exited 0 and reported nothing. The
   upstream action's scheduled path was reproduced failing with `expected
   argument for flag '--since-commit'`, which is why the workflow now calls the
   pinned image directly.

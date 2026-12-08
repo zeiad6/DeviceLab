@@ -43,6 +43,14 @@ jobs:
       # trufflehog 3.100.1 rejects with "expected argument for flag
       # '--since-commit'" (reproduced locally). The two invocations below were
       # run against this repository with the same image before being committed.
+      #
+      # No verified-only filter: a two-commit fixture holding a synthetic
+      # `ghp_...` token and `AKIA...` key produced `unverified_secrets: 1` and
+      # exit 183 by default, while the verified-only run exited 0 and reported
+      # nothing. That filter would let revoked or unverifiable credentials
+      # pass. This repository's full history reports 0 verified and 0
+      # unverified secrets either way, so dropping it costs no known false
+      # positives.
       - name: Scan the pull request diff
         if: github.event_name == 'pull_request'
         run: |
@@ -51,10 +59,10 @@ jobs:
             git file:///src \
               --since-commit "${{ github.event.pull_request.base.sha }}" \
               --branch "${{ github.event.pull_request.head.sha }}" \
-              --only-verified --fail --no-update --github-actions
+              --fail --no-update --github-actions
       - name: Scan the full history
         if: github.event_name != 'pull_request'
         run: |
           docker run --rm -v "$PWD:/src" -w /src \
             ghcr.io/trufflesecurity/trufflehog:3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
-            git file:///src --only-verified --fail --no-update --github-actions
+            git file:///src --fail --no-update --github-actions

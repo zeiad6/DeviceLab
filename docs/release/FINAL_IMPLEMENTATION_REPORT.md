@@ -79,11 +79,14 @@ Real runs, not sketches:
   its title and did not set the DOM marker, while the console still rendered
   under the strict `script-src 'self'` policy. The packaged binary served the
   same header.
-- Secret scan: `trufflehog git` 3.100.1 over the full 18-commit history scanned
-  695 chunks / 2,045,145 bytes with 0 verified and 0 unverified secrets (exit
-  0). The upstream action's scheduled path was reproduced failing with
-  `expected argument for flag '--since-commit'`; the workflow now calls the
-  pinned image directly.
+- Secret scan: `trufflehog git` 3.100.1 over the full history at `d8eb6dc`
+  (21 commits) scanned 732 chunks / 2,060,711 bytes with 0 verified and 0
+  unverified secrets (exit 0); the exact PR invocation scanned 3 chunks /
+  782 bytes. The workflow runs without `--only-verified` because a synthetic
+  `ghp_...`/`AKIA...` fixture reported `unverified_secrets: 1` (exit 183) by
+  default while the verified-only run exited 0. The upstream action's scheduled
+  path was reproduced failing with `expected argument for flag
+  '--since-commit'`; the workflow now calls the pinned image directly.
 - Loopback guard: the packaged binary exited 2 with `the console binds to
   loopback only` for `--bind 0.0.0.0:7792`; `api_server::serve` enforces the
   same rule without the CLI, and a test covers `0.0.0.0` and `[::]`.
