@@ -538,6 +538,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "devicelab-adapter-macos"
+version = "0.2.0"
+dependencies = [
+ "devicelab-common",
+ "devicelab-hal",
+ "serde_json",
+]
+
+[[package]]
+name = "devicelab-adapter-windows"
+version = "0.2.0"
+dependencies = [
+ "devicelab-common",
+ "devicelab-hal",
+ "serde_json",
+]
+
+[[package]]
 name = "devicelab-ai-engine"
 version = "0.2.0"
 dependencies = [
@@ -597,6 +615,8 @@ dependencies = [
  "chrono",
  "clap",
  "devicelab-adapter-linux",
+ "devicelab-adapter-macos",
+ "devicelab-adapter-windows",
  "devicelab-ai-engine",
  "devicelab-api-server",
  "devicelab-benchmark-engine",
@@ -684,6 +704,8 @@ version = "0.2.0"
 dependencies = [
  "devicelab-common",
  "serde",
+ "serde_json",
+ "tempfile",
  "thiserror",
 ]
 

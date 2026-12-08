@@ -4,9 +4,12 @@
 //! written against this trait only, so the same CPU test runs against a real
 //! Linux machine and against the deterministic simulator.
 
+pub mod exec;
+pub mod json;
 pub mod mock;
 pub mod model;
 
+pub use exec::{CommandOutput, CommandRunner, CommandSpec, FixtureRunner, SystemRunner};
 pub use model::*;
 
 /// Failure of a hardware data source. A provider error is never by itself

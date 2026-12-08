@@ -1,0 +1,19 @@
+{
+  "SPDisplaysDataType": [
+    {
+      "_name": "Apple M3 Pro",
+      "sppci_model": "Apple M3 Pro",
+      "sppci_vendor": "Apple",
+      "spdisplays_vram": "18 GB",
+      "spdisplays_vram_shared": "18 GB",
+      "spdisplays_ndrvs": [
+        {
+          "_name": "Color LCD",
+          "_spdisplays_resolution": "3024 x 1964",
+          "spdisplays_pixels": "3024 x 1964 Retina",
+          "spdisplays_refresh_rate": "120 Hz"
+        }
+      ]
+    }
+  ]
+}

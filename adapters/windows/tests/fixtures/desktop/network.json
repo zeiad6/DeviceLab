@@ -1,0 +1,22 @@
+{
+  "adapters": [
+    {
+      "name": "Wi-Fi",
+      "description": "Intel(R) Wi-Fi 6E AX211 160MHz",
+      "status": "Up",
+      "speed": "866.7 Mbps",
+      "media": 9,
+      "physical": 9,
+      "virtual": false
+    },
+    {
+      "name": "Ethernet",
+      "description": "Realtek Gaming 2.5GbE Family Controller",
+      "status": "Up",
+      "speed": "1 Gbps",
+      "media": 0,
+      "physical": 14,
+      "virtual": false
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "processors": [
+    {
+      "Manufacturer": "AuthenticAMD",
+      "Name": "AMD Ryzen 9 7900X 12-Core Processor",
+      "NumberOfCores": 12,
+      "NumberOfLogicalProcessors": 24,
+      "MaxClockSpeed": 4700,
+      "CurrentClockSpeed": 4700,
+      "Architecture": 9
+    }
+  ]
+}

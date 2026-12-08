@@ -1,0 +1,14 @@
+{
+  "endpoints": [
+    {
+      "name": "Speakers (Realtek Audio)",
+      "device": "Realtek High Definition Audio",
+      "direction": "playback"
+    },
+    {
+      "name": "Microphone (USB Audio)",
+      "device": "USB Audio Device",
+      "direction": "capture"
+    }
+  ]
+}

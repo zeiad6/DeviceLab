@@ -1,0 +1,13 @@
+{
+  "counters": [
+    {
+      "device": "0",
+      "health": "Healthy",
+      "temperature": 38,
+      "wear": 3,
+      "power_on_hours": 1234,
+      "read_errors_uncorrected": 0,
+      "write_errors_uncorrected": 0
+    }
+  ]
+}

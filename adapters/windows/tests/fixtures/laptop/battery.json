@@ -1,0 +1,26 @@
+{
+  "static": [
+    {
+      "DeviceName": "DELL XYZ123",
+      "DesignedCapacity": 60000,
+      "CycleCount": 212
+    }
+  ],
+  "full": [
+    {
+      "FullChargedCapacity": 54000,
+      "InstanceName": "ACPI\\PNP0C0A\\0"
+    }
+  ],
+  "status": [
+    {
+      "Voltage": 12400,
+      "ChargeRate": 0,
+      "DischargeRate": 15000,
+      "RemainingCapacity": 32000,
+      "PowerOnline": false,
+      "Charging": false,
+      "Discharging": true
+    }
+  ]
+}

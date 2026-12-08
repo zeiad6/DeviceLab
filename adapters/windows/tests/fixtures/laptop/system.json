@@ -1,0 +1,11 @@
+{
+  "manufacturer": "Dell Inc.",
+  "model": "XPS 15 9530",
+  "system_type": 2,
+  "serial": "ABC12345",
+  "firmware": "1.21.0",
+  "os": "Microsoft Windows 11 Home",
+  "version": "10.0.22631",
+  "build": "22631",
+  "chassis": [10]
+}

@@ -1,0 +1,25 @@
+{
+  "SPHardwareDataType": [
+    {
+      "_name": "hardware_overview",
+      "machine_name": "MacBook Pro",
+      "machine_model": "Mac15,6",
+      "model_identifier": "Mac15,6",
+      "chip_type": "Apple M3 Pro",
+      "number_processors": "proc 12:6:6",
+      "number_cores": 12,
+      "physical_memory": "36 GB",
+      "serial_number": "C02X1234ABCD",
+      "os_loader_version": "iBoot-10151.1.1"
+    }
+  ],
+  "SPSoftwareDataType": [
+    {
+      "_name": "software_overview",
+      "os_version": "macOS 14.5 (23F79)",
+      "kernel_version": "Darwin Kernel Version 23.5.0: Wed May  1 20:16:51 PDT 2024; root:xnu-10063.121.3~5/RELEASE_ARM64_T6030",
+      "computer_name": "lab-mbp",
+      "user_name": "lab"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "SPMemoryDataType": [
+    {
+      "_name": "Memory Slots",
+      "items": [
+        {
+          "_name": "BANK 0/DIMM0",
+          "dimm_size": "8 GB",
+          "dimm_speed": "2667 MHz",
+          "dimm_type": "DDR4"
+        },
+        {
+          "_name": "BANK 0/DIMM1",
+          "dimm_size": "8 GB",
+          "dimm_speed": "2667 MHz",
+          "dimm_type": "DDR4"
+        }
+      ]
+    }
+  ]
+}

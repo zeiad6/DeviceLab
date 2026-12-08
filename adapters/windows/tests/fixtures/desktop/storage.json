@@ -1,0 +1,14 @@
+{
+  "disks": [
+    {
+      "device": "0",
+      "model": "Samsung SSD 990 PRO 1TB",
+      "serial": "S6Z1NL0T123456",
+      "firmware": "4B2QJXD7",
+      "size": 1000204886016,
+      "media": 4,
+      "bus": 17,
+      "health": "Healthy"
+    }
+  ]
+}

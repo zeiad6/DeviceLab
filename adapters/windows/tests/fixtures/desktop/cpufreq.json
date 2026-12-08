@@ -1,0 +1,20 @@
+{
+  "cores": [
+    {
+      "instance": "0,0",
+      "frequency": 4200,
+      "percent": 70
+    },
+    {
+      "instance": "0,1",
+      "frequency": 3800,
+      "percent": 65
+    },
+    {
+      "instance": "_Total",
+      "frequency": 4000,
+      "percent": 68
+    }
+  ],
+  "power_plan": "Balanced"
+}

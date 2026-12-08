@@ -19,6 +19,8 @@ members = [
     "crates/api-server",
     "crates/update-engine",
     "adapters/linux",
+    "adapters/windows",
+    "adapters/macos",
 ]
 
 [workspace.package]
@@ -39,6 +41,8 @@ website = "https://zeidexsoft.com"
 devicelab-common = { path = "crates/common", version = "0.2.0" }
 devicelab-hal = { path = "crates/hardware-abstraction", version = "0.2.0" }
 devicelab-adapter-linux = { path = "adapters/linux", version = "0.2.0" }
+devicelab-adapter-windows = { path = "adapters/windows", version = "0.2.0" }
+devicelab-adapter-macos = { path = "adapters/macos", version = "0.2.0" }
 devicelab-diagnostic-core = { path = "crates/diagnostic-core", version = "0.2.0" }
 devicelab-orchestrator = { path = "crates/orchestrator", version = "0.2.0" }
 devicelab-benchmark-engine = { path = "crates/benchmark-engine", version = "0.2.0" }

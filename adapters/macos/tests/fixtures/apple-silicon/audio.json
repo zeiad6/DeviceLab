@@ -1,0 +1,26 @@
+{
+  "SPAudioDataType": [
+    {
+      "_name": "Devices",
+      "_items": [
+        {
+          "_name": "MacBook Pro Speakers",
+          "coreaudio_device_output": 2,
+          "coreaudio_device_input": 0,
+          "coreaudio_default_audio_output_device": "spaudio_yes"
+        },
+        {
+          "_name": "MacBook Pro Microphone",
+          "coreaudio_device_output": 0,
+          "coreaudio_device_input": 1,
+          "coreaudio_default_audio_input_device": "spaudio_yes"
+        },
+        {
+          "_name": "BlackHole 2ch",
+          "coreaudio_device_output": 2,
+          "coreaudio_device_input": 2
+        }
+      ]
+    }
+  ]
+}

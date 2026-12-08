@@ -1,0 +1,11 @@
+{
+  "adapters": [
+    {
+      "Name": "NVIDIA GeForce RTX 4080",
+      "AdapterCompatibility": "NVIDIA",
+      "AdapterRAM": 4294967295,
+      "DriverVersion": "31.0.15.5222",
+      "PNPDeviceID": "PCI\\VEN_10DE&DEV_2684&SUBSYS_16C110DE&REV_A1\\6&1A2B3C4D&0&0008"
+    }
+  ]
+}

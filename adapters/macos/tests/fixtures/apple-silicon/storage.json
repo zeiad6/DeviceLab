@@ -1,0 +1,46 @@
+{
+  "SPStorageDataType": [
+    {
+      "_name": "Macintosh HD",
+      "bsd_name": "disk3s1s1",
+      "file_system": "APFS",
+      "mount_point": "/",
+      "size_in_bytes": 994662584320,
+      "physical_drive": {
+        "device_name": "APPLE SSD AP0512Z",
+        "medium_type": "solid state",
+        "protocol": "Apple Fabric",
+        "smart_status": "Verified",
+        "size_in_bytes": 500277790720
+      }
+    },
+    {
+      "_name": "Macintosh HD - Data",
+      "bsd_name": "disk3s5",
+      "file_system": "APFS",
+      "mount_point": "/System/Volumes/Data",
+      "size_in_bytes": 994662584320,
+      "physical_drive": {
+        "device_name": "APPLE SSD AP0512Z",
+        "medium_type": "solid state",
+        "protocol": "Apple Fabric",
+        "smart_status": "Verified",
+        "size_in_bytes": 500277790720
+      }
+    }
+  ],
+  "SPNVMeDataType": [
+    {
+      "_name": "NVMExpress",
+      "nvme_devices": [
+        {
+          "device_model": "APPLE SSD AP0512Z",
+          "device_serial": "C02812345678",
+          "device_revision": "1216.100",
+          "capacity": "500.28 GB"
+        }
+      ]
+    }
+  ],
+  "SPSerialATADataType": []
+}

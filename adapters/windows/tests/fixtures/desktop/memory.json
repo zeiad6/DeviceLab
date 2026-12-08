@@ -1,0 +1,19 @@
+{
+  "total": 68719476736,
+  "modules": [
+    {
+      "Capacity": "34359738368",
+      "Speed": 6000,
+      "ConfiguredClockSpeed": 6000,
+      "DeviceLocator": "DIMM_A1",
+      "SMBIOSMemoryType": 34
+    },
+    {
+      "Capacity": 34359738368,
+      "Speed": 6000,
+      "ConfiguredClockSpeed": 6000,
+      "DeviceLocator": "DIMM_B1",
+      "SMBIOSMemoryType": 34
+    }
+  ]
+}

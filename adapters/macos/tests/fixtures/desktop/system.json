@@ -1,0 +1,22 @@
+{
+  "SPHardwareDataType": [
+    {
+      "_name": "hardware_overview",
+      "machine_name": "Mac mini",
+      "machine_model": "Mac14,3",
+      "model_identifier": "Mac14,3",
+      "chip_type": "Apple M2",
+      "number_cores": 8,
+      "physical_memory": "16 GB",
+      "serial_number": "C07Y9876WXYZ",
+      "os_loader_version": "iBoot-10151.1.1"
+    }
+  ],
+  "SPSoftwareDataType": [
+    {
+      "_name": "software_overview",
+      "os_version": "macOS 14.5 (23F79)",
+      "kernel_version": "Darwin Kernel Version 23.5.0: Wed May  1 20:16:51 PDT 2024; root:xnu-10063.121.3~5/RELEASE_ARM64_T6030"
+    }
+  ]
+}

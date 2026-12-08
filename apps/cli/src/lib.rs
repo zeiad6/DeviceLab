@@ -511,7 +511,21 @@ fn make_provider(simulate: &Option<String>) -> Result<(Box<dyn HardwareProvider>
             false,
         ))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        Ok((
+            Box::new(devicelab_adapter_windows::WindowsProvider::new()),
+            false,
+        ))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Ok((
+            Box::new(devicelab_adapter_macos::MacOsProvider::new()),
+            false,
+        ))
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         Err(CliError::Usage(
             "no hardware adapter is implemented for this build platform yet; use --simulate"

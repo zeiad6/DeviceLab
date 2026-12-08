@@ -1,0 +1,12 @@
+{
+  "zones": [
+    {
+      "InstanceName": "ACPI\\ThermalZone\\TZ00",
+      "CurrentTemperature": 3181.5
+    },
+    {
+      "InstanceName": "ACPI\\ThermalZone\\TZ01",
+      "CurrentTemperature": 3116.5
+    }
+  ]
+}

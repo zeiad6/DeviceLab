@@ -1,0 +1,14 @@
++-o AppleSmartBattery  <class AppleSmartBattery, id 0x100000c05, registered, matched, active, busy 0 (3 ms), retain 10>
+    {
+      "BatteryInstalled" = Yes
+      "DeviceName" = "bq20z451"
+      "DesignCapacity" = 6000
+      "AppleRawMaxCapacity" = 5400
+      "CycleCount" = 212
+      "Voltage" = 12400
+      "Temperature" = 3030
+      "InstantAmperage" = -650
+      "ExternalConnected" = No
+      "IsCharging" = No
+      "FullyCharged" = No
+    }
