@@ -21,7 +21,7 @@ not a published signed release: no production update key is pinned.
 | Multi-platform hardware inspection | Linux adapter run on hardware; Windows/macOS providers on a shared HAL, fixture-tested only; Android/iOS absent and said so | `PARTIAL` |
 | Original instrument console with component map | Seven hash-routed views, topology map + drawer, gauges, themes, RTL, reduced motion, print, focus trap; ten real screenshots | `IMPLEMENTED_AND_TESTED` |
 | Local AI runtime | Pinned schema-2 manifest, real 1.0 GiB pull with resume and hash check, supervised `llama-server`, evidence-gated narrative with deterministic fallback | `IMPLEMENTED_AND_TESTED` (prose quality: `IMPLEMENTED_NOT_VERIFIED`) |
-| Signed updates and rollback | `sign`, `download`, `install`, `rollback`, `history`; guards tested; release workflow signs when the secret exists; no production key | `PARTIAL` |
+| Signed updates and rollback | `keygen`, `sign`, `download`, `install`, `rollback`, `history`; guards tested; release workflow signs when the secret exists; no production key | `PARTIAL` |
 | Packaging for supported platforms only | Linux `.tar.gz`, `.deb`, `.rpm`, SBOM, checksums; no Windows/macOS/AppImage artifact | `IMPLEMENTED_AND_TESTED` (AppImage skipped) |
 | CI/CD, security and release workflows | Linux validate, Windows/macOS compile check, package + SBOM, advisories/deny/secret scan, manual signed release | `IMPLEMENTED_NOT_VERIFIED` (no push) |
 | Brand, invention disclosure, README EN/AR, required docs | Assets + guidelines + drift guard; disclosure; English README and separate Arabic README; audit, traceability, research, tools and this report | `IMPLEMENTED_AND_TESTED` |
@@ -43,12 +43,12 @@ scripts/package/package-linux.sh --out dist
 |---|---|
 | `cargo fmt --all -- --check` | clean |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | clean |
-| `cargo test --workspace --locked` | 302 passed, 0 failed, 22 binaries |
-| Release binary | `devicelab 0.3.0`, 10,574,304 bytes, SHA-256 `9c3337998b8da0f230f81b0a7da2f49cf0c6865d959c90a3e3073720440716e6` |
-| Portable tarball | 5,280,952 bytes |
-| `.deb` | 4,315,176 bytes |
-| `.rpm` | 4,318,385 bytes |
-| SBOM | 431,846 bytes |
+| `cargo test --workspace --locked` | 308 passed, 0 failed, 22 binaries |
+| Release binary | `devicelab 0.3.0`, 10,574,304 bytes, SHA-256 `939ebd81d7869caded9889a40e34f3722e4437b656de3ac69eb4b478886c2fb0` |
+| Portable tarball | 5,284,620 bytes |
+| `.deb` | 4,322,564 bytes |
+| `.rpm` | 4,322,801 bytes |
+| SBOM | 431,902 bytes |
 | Package contents | `dpkg-deb -c`, `rpm -qlp` and `tar -tzf` all show `/usr/bin/devicelab` or the staged `devicelab-0.3.0-linux-aarch64/devicelab` |
 | Checksums | `sha256sum --check SHA256SUMS` passes inside `dist/` |
 
@@ -66,9 +66,11 @@ Real runs, not sketches:
   prompt restated the bound, and the second answer passed validation with five
   sections and five real test ids (20m51s of CPU inference). The deterministic
   fallback was separately run in Arabic.
-- Signing round trip with a throwaway Ed25519 key: `update sign` → `update
-  verify` (`signature: valid`) → `update check --current 0.1.0` exit 10; the
-  key was deleted afterwards.
+- Signing round trip with a throwaway key from `update keygen`: the seed was
+  written at mode `0600`, a second run on the same path exited 1 without
+  touching it, `update sign` produced a signature that `update verify` accepted
+  (`signature: valid`) and `update verify-artifact` matched the packaged
+  tarball's size and SHA-256. The key was deleted afterwards.
 - Ten console screenshots captured from a real four-run database with forced
   reduced motion; see [../ui/UI_AUDIT.md](../ui/UI_AUDIT.md).
 
@@ -86,8 +88,9 @@ Real runs, not sketches:
 - A model manager that downloads, verifies and supervises real GGUF weights,
   plus a narrative validator that rejects invented ids, percentages and repair
   verdicts, and a repair attempt for malformed JSON.
-- Linux packaging, a CycloneDX SBOM, checksums, a manifest generator and an
-  offline signing command.
+- Linux packaging, a CycloneDX SBOM, checksums, a manifest generator and
+  offline key generation plus signing, where the seed is written once at mode
+  `0600` and never printed.
 - CI jobs that fail closed: version mismatch, unsigned release, wrong AI
   manifest shape, and a secret scan that now actually scans.
 

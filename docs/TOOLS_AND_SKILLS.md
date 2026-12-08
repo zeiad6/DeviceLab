@@ -111,7 +111,7 @@ fail closed when the key is absent?
   published; refuses non-HTTPS URLs, mismatched versions and duplicates.
 - `devicelab update download/install/rollback/history`, archive guards and an
   atomic `install.json`.
-- `devicelab update sign`; release workflow signs with `RELEASE_SIGNING_KEY`,
+- `devicelab update keygen` and `update sign`; release workflow signs with `RELEASE_SIGNING_KEY`,
   verifies the signature, writes the public key and removes the key file.
 - CI: Linux validate, Windows/macOS compile check, package + SBOM job,
   dependency/licence audit, secret scan that actually scans.

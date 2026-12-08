@@ -58,18 +58,21 @@ code.
 
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean.
-- `cargo test --workspace --locked`: **302 passed, 0 failed** across
+- `cargo test --workspace --locked`: **308 passed, 0 failed** across
   22 test binaries; 21 doc-test targets ran 0 tests.
 - Release build: `target/release/devicelab`, version `devicelab 0.3.0`,
-  10,574,304 bytes, SHA-256 `9c3337998b8da0f230f81b0a7da2f49cf0c6865d959c90a3e3073720440716e6` — an identifier for one local
+  10,574,304 bytes, SHA-256 `939ebd81d7869caded9889a40e34f3722e4437b656de3ac69eb4b478886c2fb0` — an identifier for one local
   build, not a published checksum.
 - Packages: see [PACKAGING.md](PACKAGING.md) for exact sizes and hashes.
 - Release-mode end-to-end: `run --simulate healthy-laptop` produced JSON, HTML,
   PDF, XLSX and CSV plus a database; `verify` returned `VERIFIED`.
-- Update demo with a throwaway OpenSSL Ed25519 key: `verify` valid; `check`
-  returned 10 (update available), 0 (up to date) and 11 (blocked by
-  `minimum_from`); a same-length tamper returned 3; a build without a pinned
-  key returned 2. The key was deleted.
+- Update demo with a throwaway key from `update keygen`: the seed file was
+  created at mode `0600`, a second run on the same path exited 1 and left it
+  intact, `sign` produced a signature the release binary verified, and
+  `verify-artifact` matched the packaged 5,284,620-byte tarball byte-for-byte.
+  Earlier `check` runs returned 10 (update available), 0 (up to date) and 11
+  (blocked by `minimum_from`); a same-length tamper returned 3; a build without
+  a pinned key returned 2. The key was deleted.
 - AI: a real 1.0 GiB pull resumed from 84.6 MiB and matched its SHA-256;
   `llama-server` v8681 answered `/health`; `ai compose` returned `source:
   model` after one repaired rejection (five sections, real test ids) and the

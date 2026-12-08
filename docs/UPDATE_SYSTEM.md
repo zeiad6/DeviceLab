@@ -250,7 +250,9 @@ On 2026-12-08, on the aarch64 Linux development host:
 
 | Check | Result |
 |---|---|
-| `update sign` over a manifest generated from a real 5,234,472-byte tarball | wrote `update.json.sig`; public key `0d75…e3b0`, fingerprint `790901b82a89fe50` |
+| `update keygen` | seed written at mode `0600` (65 bytes); public key `8ea8…924e`, fingerprint `75149e937a231bc3`; a second run on the same path exited 1 and left the file intact |
+| `update sign` over a manifest generated from the packaged 5,284,620-byte tarball | wrote `update.json.sig`; `update verify` reported `signature: valid`, fingerprint `75149e937a231bc3` |
+| `update verify-artifact` with that key | size `5284620` and SHA-256 `71c0241f…22c9` both `OK` |
 | `update verify` with that public key | `signature: valid`, 1 release, platform `linux-aarch64`, channel `stable` |
 | `update check --current 0.1.0` | `update available`, exit 10, archive size and SHA-256 printed |
 | `update install` round trip (two versions, then rollback), in tests | active `0.4.0`, previous `0.3.0`; rollback restored `0.3.0` |
