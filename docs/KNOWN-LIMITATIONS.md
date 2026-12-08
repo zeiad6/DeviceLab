@@ -258,7 +258,13 @@ listed as fixed unless a command or test in this repository exercised it.
     branch was not pushed, so its results are `IMPLEMENTED_NOT_VERIFIED`. The
     secret scan runs from a pinned `trufflehog:3.100.1` image over pull-request
     diffs and the full history; the local full-history scan is recorded in
-    [STATUS.md](STATUS.md). The pinned tag needs a manual bump.
+    [STATUS.md](STATUS.md). All 33 workflow action references pin a full
+    commit SHA, so a tag bump is no longer the risk; the `master` SHA of
+    `dtolnay/rust-toolchain` still needs a manual refresh because Dependabot
+    cannot track a SHA ref without a version comment. `actions/checkout` stays
+    on v4.4.0: v5-v7 are majors that have not been observed on this repository,
+    and the Node 20 deprecation annotation is a warning, not a failure. The
+    bump is deferred until a run exists to verify it.
 75. **No third-party review, no user testing, no field deployment.**
 76. **The release workflow builds and signs candidate artifacts; attaching them
     to a release is a separate human decision.** No production key exists, so the
