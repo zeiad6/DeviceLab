@@ -11,8 +11,8 @@ listed as fixed unless a command or test in this repository exercised it.
    aarch64 container. Windows and macOS providers now exist and pass fixture
    tests, but have never run on real hardware; Android and iOS have no adapter.
 2. **The console is a local HTML dashboard served by axum, not a desktop app.**
-   Tauri/Slint was considered and deferred; the UI is one embedded HTML file and
-   requires a browser.
+   Tauri/Slint was considered and deferred; the UI consists of embedded
+   `index.html`, `app.css` and `app.js`, and requires a browser.
 3. **No bootable USB image.** No Debian Live build, no kernel packaging, no
    Secure Boot handling.
 4. **No mobile apps** and no Host Inspector.
@@ -130,12 +130,20 @@ listed as fixed unless a command or test in this repository exercised it.
     headless Chromium run of a report containing `<script>document.title=…` kept
     the document title and never set the DOM marker. Formats other than HTML are
     unaffected.
-37. **One viewport was verified.** Captures are 1440×940. The 1080 px and 860 px
-    breakpoints were not captured, and no mobile browser was tested.
-38. **No screen-reader session, automated axe/Lighthouse run or user study.**
-    Contrast was computed from tokens; ARIA was reviewed by hand.
-39. **The console is one embedded HTML file.** This keeps the binary
-    self-contained at the cost of file-level modularity and a bundler step.
+37. **Committed screenshots are at one viewport.** Captures are 1440×940.
+    Rendered checks covered 1440, 1080, 860 and 480 px widths, but not every
+    responsive screenshot, breakpoint boundary, mobile landscape, print or
+    screen-reader condition. The 1080 px and 860 px committed breakpoints were
+    not all captured; no separate mobile-browser hardware was tested.
+38. **Automated accessibility checks are not independent certification.**
+    `@axe-core/cli` 4.14.1 scans of all seven views in dark, light and Arabic
+    found zero violations on the checked rendered states; one contrast item per
+    page remained `incomplete` for manual review. No NVDA/JAWS/VoiceOver session,
+    Lighthouse run, full contrast review or user study was run.
+39. **The console uses three embedded files.** `index.html`, `app.css` and
+    `app.js` are compiled into the binary with `include_str!`, keeping it
+    self-contained without a JavaScript runtime or bundler. File-level
+    modularity inside the HTML/CSS/JS remains limited.
 
 ## Local AI
 

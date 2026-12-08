@@ -17,9 +17,9 @@ not a published signed release: no production update key is pinned.
 
 | Area | Delivered | Status |
 |---|---|---|
-| Real defect fixes, not a review | 13 findings fixed in [../audit/FULL_REPOSITORY_AUDIT.md](../audit/FULL_REPOSITORY_AUDIT.md), each with a test or an executed command | `IMPLEMENTED_AND_TESTED` |
+| Real defect fixes, not a review | 15 findings fixed in [../audit/FULL_REPOSITORY_AUDIT.md](../audit/FULL_REPOSITORY_AUDIT.md), each with a test or an executed command | `IMPLEMENTED_AND_TESTED` |
 | Multi-platform hardware inspection | Linux adapter run on hardware; Windows/macOS providers on a shared HAL, fixture-tested only; Android/iOS absent and said so | `PARTIAL` |
-| Original instrument console with component map | Seven hash-routed views, topology map + drawer, gauges, themes, RTL, reduced motion, print, focus trap; ten real screenshots | `IMPLEMENTED_AND_TESTED` |
+| Original instrument console with component map | Seven hash-routed views, topology map + drawer, gauges, themes, RTL, reduced motion, print, focus trap; twelve real screenshots | `IMPLEMENTED_AND_TESTED` |
 | Local AI runtime | Pinned schema-2 manifest, real 1.0 GiB pull with resume and hash check, supervised `llama-server`, evidence-gated narrative with deterministic fallback | `IMPLEMENTED_AND_TESTED` (prose quality: `IMPLEMENTED_NOT_VERIFIED`) |
 | Signed updates and rollback | `keygen`, `sign`, `download`, `install`, `rollback`, `history`; guards tested; release workflow signs when the secret exists; no production key | `PARTIAL` |
 | Packaging for supported platforms only | Linux `.tar.gz`, `.deb`, `.rpm`, SBOM, checksums; no Windows/macOS/AppImage artifact | `IMPLEMENTED_AND_TESTED` (AppImage skipped) |
@@ -72,7 +72,7 @@ Real runs, not sketches:
   touching it, `update sign` produced a signature that `update verify` accepted
   (`signature: valid`) and `update verify-artifact` matched the packaged
   tarball's size and SHA-256. The key was deleted afterwards.
-- Ten console screenshots captured from a real four-run database with forced
+- Twelve console screenshots captured from a real persistent database with forced
   reduced motion; see [../ui/UI_AUDIT.md](../ui/UI_AUDIT.md).
 - Report-sandbox check: a crafted HTML report with
   `<script>document.title='pwned'</script>` was served with

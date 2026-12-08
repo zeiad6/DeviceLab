@@ -599,12 +599,33 @@ pub fn escape_html(text: &str) -> String {
 }
 
 /// Quote a CSV field when needed, doubling embedded quotes.
+///
+/// A leading `=`, `+`, `@`, tab, CR, or `-` marker can be interpreted as a
+/// formula by spreadsheet applications. Such fields are prefixed with `'`;
+/// ordinary numeric negatives remain numeric.
 #[must_use]
 pub fn csv_field(text: &str) -> String {
-    if text.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", text.replace('"', "\"\""))
+    let safe = if needs_formula_escape(text) {
+        format!("'{text}")
     } else {
         text.to_owned()
+    };
+    if safe.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", safe.replace('"', "\"\""))
+    } else {
+        safe
+    }
+}
+
+fn needs_formula_escape(text: &str) -> bool {
+    if text.starts_with('\t') || text.starts_with('\r') {
+        return true;
+    }
+    let trimmed = text.trim_start();
+    match trimmed.chars().next() {
+        Some('=' | '+' | '@') => true,
+        Some('-') => !trimmed.trim().parse::<f64>().is_ok_and(f64::is_finite),
+        _ => false,
     }
 }
 
@@ -728,6 +749,34 @@ mod tests {
         let csv = sample_report().render_csv();
         assert!(csv.starts_with("test_id,component,status"));
         assert!(csv.contains("battery.health"));
+    }
+
+    #[test]
+    fn csv_neutralises_formula_injection_without_disabling_negative_numbers() {
+        for dangerous in [
+            "=1+1",
+            "+1+1",
+            "-1+1",
+            "@SUM(1)",
+            " =HYPERLINK(\"https://evil.example\")",
+            "=cmd",
+            "\t=1",
+            "\r=1",
+            "=WEBSERVICE(\"https://evil.example\")",
+        ] {
+            let field = csv_field(dangerous);
+            let first = field.strip_prefix('"').unwrap_or(&field);
+            assert!(
+                first.starts_with('\''),
+                "formula trigger was not neutralised: {dangerous:?} -> {field:?}"
+            );
+        }
+        assert_eq!(csv_field("-1"), "-1");
+        assert_eq!(csv_field("-1.25"), "-1.25");
+        assert_eq!(csv_field("-1e3"), "-1e3");
+        assert_eq!(csv_field("plain"), "plain");
+        assert_eq!(csv_field("=1+1"), "'=1+1");
+        assert_eq!(csv_field("=1,2"), "\"'=1,2\"");
     }
 
     #[test]

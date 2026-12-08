@@ -886,7 +886,8 @@ pub fn parse_smartctl_json(text: &str) -> Option<(Option<f64>, SmartData)> {
     ))
 }
 
-/// Parse `/proc/asound/cards` into device entries.#[must_use]
+/// Parse `/proc/asound/cards` into device entries.
+#[must_use]
 pub fn parse_asound_cards(text: &str) -> Vec<AudioDevice> {
     let mut devices = Vec::new();
     for line in text.lines() {

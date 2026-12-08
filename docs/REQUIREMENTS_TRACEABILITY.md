@@ -11,15 +11,17 @@ Legend, used exactly as defined for this release:
 | `BLOCKED_WITH_REASON` | Work cannot proceed without an external decision or asset; the reason and owner action are stated. |
 
 Verified on 2026-12-08 on aarch64 Ubuntu 26.04 (PRoot on Android), Rust 1.99.1,
-Chromium headless available. The 0.3.0 branch has not been pushed, so its
-GitHub Actions runs are `IMPLEMENTED_NOT_VERIFIED`; local equivalents were run.
-The workflows did pass on `main` for the 0.2.0-era commits.
+Chromium headless available. Starting `main` commit `9018fe8` has successful
+`CI`, `Security`, `Docs` and `AI` runs; the verified `feat/0.3-instrument-console`
+branch was merged into `main`. Current `engineering/devicelab-complete-audit`
+changes are `IMPLEMENTED_NOT_VERIFIED` on GitHub Actions until pushed. Earlier
+`main` runs are `0.2.0`-era historical evidence.
 
 ## Product and engineering requirements
 
 | # | Requirement | Status | Evidence |
 |---|---|---|---|
-| R1 | Fix real defects in the existing 0.2.0 repository; deliver code, not a review document. | `IMPLEMENTED_AND_TESTED` | 14 fixed findings in [audit/FULL_REPOSITORY_AUDIT.md](audit/FULL_REPOSITORY_AUDIT.md), each with a commit or test; packaging and the update path were executed, not sketched. |
+| R1 | Fix real defects in the existing 0.2.0 repository; deliver code, not a review document. | `IMPLEMENTED_AND_TESTED` | 15 fixed findings in [audit/FULL_REPOSITORY_AUDIT.md](audit/FULL_REPOSITORY_AUDIT.md), each with a commit or test; packaging and the update path were executed, not sketched. |
 | R2 | Keep the Rust core architecture (workspace, crates, adapters) | `IMPLEMENTED_AND_TESTED` | 21 workspace members; `cargo metadata` resolves; `cargo test --workspace --locked` passes. |
 | R3 | Preserve Apache-2.0, `NOTICE`, ZeidexSoft attribution and trademarks | `IMPLEMENTED_AND_TESTED` | `LICENSE`, `NOTICE`, `TRADEMARKS.md`, `[workspace.metadata.devicelab]`; no licence text changed; no "Patent Pending" string anywhere. |
 | R4 | Never claim untested platform or locale support; use the five status labels | `IMPLEMENTED_AND_TESTED` | Windows/macOS labelled `IMPLEMENTED_NOT_VERIFIED`; 14 locales labelled Draft; `STATUS.md` and this table use the labels; CI checks docs links. |

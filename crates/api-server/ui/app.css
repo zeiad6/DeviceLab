@@ -20,7 +20,7 @@
   --ink: #e9e4d8;
   --ink-2: #c3beb1;
   --muted: #8b9087;
-  --faint: #5f665e;
+  --faint: #8b9087;
   --rule: #242927;
   --rule-2: #333a36;
   --copper: #d97d3f;
@@ -43,11 +43,11 @@
   --panel-2: #efebe2;
   --ink: #171a18;
   --ink-2: #3b403c;
-  --muted: #616862;
-  --faint: #8b918a;
+  --muted: #5b625c;
+  --faint: #5b625c;
   --rule: #cfc9bc;
   --rule-2: #b6afa0;
-  --copper: #a8501f;
+  --copper: #994518;
   --copper-soft: rgba(168, 80, 31, .1);
   --copper-ink: #fdf6ef;
   --ok: #256b41;
@@ -238,7 +238,7 @@ button { cursor: pointer; }
   background-repeat: no-repeat;
   max-width: 150px;
 }
-:root[dir="rtl"] .select, [dir="rtl"] .select { padding: 6px 10px 6px 28px; }
+[dir="rtl"] .select { padding: 6px 10px 6px 28px; background-position: 9px 52%, 14px 52%; }
 
 .tool {
   width: 32px; height: 32px;
@@ -467,7 +467,7 @@ h1 {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 0 28px;
 }
-.spec-col { display: flex; flex-direction: column; }
+.spec-col { display: flex; flex-direction: column; margin: 0; }
 
 .field {
   display: grid;
@@ -835,6 +835,7 @@ h1 {
 .result-table tbody tr:hover { background: var(--panel-2); }
 .result-table tbody tr[aria-selected="true"] { background: var(--sel); }
 .result-table .tid { font-family: var(--mono); font-size: 11px; color: var(--ink); }
+.result-open { padding: 0; border: 0; background: transparent; color: var(--ink); text-align: start; }
 .result-table .num { text-align: end; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .result-scroll { max-height: min(720px, 72vh); overflow: auto; }
 
@@ -1189,4 +1190,42 @@ h1 {
   main { padding: 0; }
   body { background: #fff; color: #000; }
   .panel { break-inside: avoid; box-shadow: none; }
+}
+
+/* Bidirectional technical content keeps its own direction inside RTL prose. */
+.mono, .num, .tid, .evidence-hash, .hash-cell, .path-cell, .plate-val, .drawer-title, .result-open {
+  unicode-bidi: isolate;
+}
+bdi { unicode-bidi: isolate; }
+
+/* Arabic and other RTL scripts must not inherit Latin tracking/uppercase. */
+[dir="rtl"] .brand-name,
+[dir="rtl"] .brand-sub,
+[dir="rtl"] .plate-key,
+[dir="rtl"] .rail-label,
+[dir="rtl"] .panel-title,
+[dir="rtl"] .eyebrow,
+[dir="rtl"] .field dt,
+[dir="rtl"] .chip,
+[dir="rtl"] .tag,
+[dir="rtl"] .section-label,
+[dir="rtl"] .gauge-label,
+[dir="rtl"] .finding .severity,
+[dir="rtl"] .result-table th,
+[dir="rtl"] .table-plain th,
+[dir="rtl"] .ledger th,
+[dir="rtl"] .measure-table th {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+@media print {
+  .drawer-backdrop, .drawer-root, .skip, .toast, .loading { display: none !important; }
+  body { overflow: auto !important; background: #fff !important; color: #000 !important; }
+  .result-scroll { max-height: none !important; overflow: visible !important; }
+  .result-table th { position: static !important; }
+  .reveal { animation: none !important; transform: none !important; opacity: 1 !important; }
+  thead { display: table-header-group; }
+  tr, .panel, .finding, .test-card { break-inside: avoid; }
+  .result-scroll, .panel-body, .sheet { overflow: visible !important; }
 }

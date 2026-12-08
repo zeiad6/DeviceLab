@@ -7,6 +7,44 @@ All notable changes to DeviceLab. The format follows
 The source is published at https://github.com/zeiad6/DeviceLab. No binary release
 has been created or signed; versions below describe repository states.
 
+## [Unreleased]
+
+### Added
+
+- Audit records for baseline verification, complete tracked-file inventory,
+  defect tracking, security threat modeling, security review and remediation.
+- `docs/security/THREAT_MODEL.md`, `docs/security/SECURITY_REVIEW.md`, and
+  `docs/security/REMEDIATION_TRACKER.md`.
+- `docs/audit/BASELINE.md`, `docs/audit/REPOSITORY_INVENTORY.md`, and
+  `docs/audit/DEFECT_REGISTER.md`.
+
+### Changed
+
+- `CI`: use locked test/clippy commands, add `cargo doc --workspace --no-deps
+  --locked`, and deny rustdoc warnings.
+- Correct stale console wording and pushed/unpushed status in living docs.
+- `CI` package verification no longer uses `grep -q` in `pipefail` producer
+  pipelines; full output is read while matching output is sent to `/dev/null`.
+  This avoids `SIGPIPE` from `dpkg-deb`, `rpm`, and `tar`.
+
+### Fixed
+
+- Put `#[must_use]` on `parse_asound_cards`, not inside its rustdoc; `cargo
+  doc` is now clean.
+- Console rendering: prevent duplicate renders/requests; restore focus, search
+  value/caret and keyboard state; reject stale async responses; make skip link,
+  retry, languages, boot recovery, locale rendering, Arabic query matching,
+  duration labels, About labels, and actual-vs-estimated wording correct.
+- Console accessibility: real table + result-button semantics; `dl`; `scope`;
+  captions; `<bdi>`; safe class tokens; `inert` + restored modal focus;
+  reduced-motion scrolling; print; localized labels; contrast-safe tokens.
+- API: reject invalid `Host`; require valid `Origin` when present; restrict to
+  loopback + bound-address hosts; restrict `Origin` to server origins.
+- CSV: neutralise leading spreadsheet formula triggers (`=`, `+`, `-`, `@`,
+  tab, CR, whitespace variants) while preserving ordinary numeric negatives.
+- Brand/UI screenshot capture routes corrected; Benchmarks + Diagnostic captures
+  added; screenshots regenerated; `UI_AUDIT` rewritten from verified checks.
+
 ## [0.3.0] — 2026-12-08
 
 ### Added

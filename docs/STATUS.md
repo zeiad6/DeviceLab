@@ -3,10 +3,11 @@
 Verified on 2026-12-08 on aarch64 Ubuntu 26.04 (PRoot on Android), Rust 1.99.1,
 Chromium headless available. Only Linux was run on hardware. Windows/macOS are
 `IMPLEMENTED_NOT_VERIFIED`; Android/iOS/boot environment are `NOT_IMPLEMENTED`.
-The `feat/0.3-instrument-console` branch has not been pushed, so statements
-about Actions cover the workflow files, not a run of this branch. The workflows
-did run on `main` for the 0.2.0-era commits (CI, Security and AI green on
-`89ae75d`); those runs predate the 0.3.0 feature commits.
+Verified starting `main` commit `9018fe8` on `origin/main`: `CI`, `Security`,
+`Docs` and `AI` are green. The verified `feat/0.3-instrument-console` branch was
+merged into `main`; current `engineering/devicelab-complete-audit` changes are
+not claimed as observed on GitHub Actions until pushed. Earlier `main` runs on
+`89ae75d` are historical `0.2.0`-era evidence, not evidence for `0.3.0`.
 
 Legend: **Done** = implemented and covered by tests that ran here.
 **Partial** = implemented with a documented limitation. **Not started** = no
@@ -60,7 +61,7 @@ code.
 
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean.
-- `cargo test --workspace --locked`: **311 passed, 0 failed** across
+- `cargo test --workspace --locked`: **313 passed, 0 failed** across
   22 test binaries; 21 doc-test targets ran 0 tests.
 - Release build: `target/release/devicelab`, version `devicelab 0.3.0`,
   10,639,840 bytes, SHA-256 `5e9bcb95f814961df3d855238d84fa008c6732abf9b86769d1eebf17de6f3c7c` — an identifier for one local
@@ -83,7 +84,7 @@ code.
   model` after one repaired rejection (five sections, real test ids) and the
   Arabic fallback also ran. Records are in
   [ai/AI_ARCHITECTURE.md](ai/AI_ARCHITECTURE.md).
-- Console screenshots: ten real captures from a four-run database, generated
+- Console screenshots: twelve real captures from a persistent database, generated
   with forced reduced motion; see [ui/UI_AUDIT.md](ui/UI_AUDIT.md).
 - Report sandbox: a stored HTML report containing
   `<script>document.title='pwned'</script>` was served with
