@@ -84,6 +84,11 @@ has been created or signed; versions below describe repository states.
   0.13 (lopdf 0.47.0) and `rust_xlsxwriter` 0.105 (zip 9.7.3). These versions
   clear RUSTSEC-2026-0620, RUSTSEC-2026-0459, RUSTSEC-2026-0187 and the zip
   extraction advisories (RUSTSEC-2026-0367, -0368, -0369, -0429, -0545, -0548).
+- `chrono` is flagged unmaintained (RUSTSEC-2026-0543) with no maintained
+  release and no known vulnerability. It stays for 0.2.0 so stored report
+  timestamps remain readable; the advisory is the single explicit `ignore`
+  entry in `deny.toml`, and the migration is tracked in `SECURITY_AUDIT.md`
+  (F13).
 
 ### Known limitations
 

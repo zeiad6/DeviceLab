@@ -139,9 +139,13 @@ known gap in `0.2.0`.
     a downgrade).
 43. **No SBOM artifact, no fuzzing targets, no independent security audit.** The
     security document is an internal source review, not a pen test.
-44. **`cargo-deny` and `cargo-audit` are configured but were not installed on the
-    validation host**, so the advisory database was not queried locally. The CI
-    jobs have not run on GitHub yet.
+44. **One unmaintained dependency is accepted.** `chrono` is unmaintained as a
+    whole (RUSTSEC-2026-0543), has no maintained release and no known
+    vulnerability. It stays in 0.2.0 because replacing it changes the serialized
+    timestamp format; the advisory is the single explicit entry in `deny.toml`
+    `ignore`, and migration to `jiff`/`time` is tracked in `SECURITY_AUDIT.md`
+    (F13). `cargo-audit` and `cargo-deny` themselves now run in CI, so the rest
+    of the tree is checked there.
 45. **Serial redaction happens when writing the database**, not when the Linux
     adapter reads DMI. A caller that prints `SystemInfo` directly can expose the
     raw serial; the CLI does not.

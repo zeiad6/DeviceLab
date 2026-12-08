@@ -72,7 +72,17 @@ dependency addition cannot land without passing it.
   `sha256: null`; an operator must run `devicelab ai pin <model>` and commit the
   real hash before a model is trusted.
 
-## 4. Known trade-offs
+## 4. Advisory exceptions
+
+| ID | Crate | State | Why it is not fixed | Control |
+| --- | --- | --- | --- | --- |
+| RUSTSEC-2026-0543 | `chrono` 0.4.45 | Unmaintained (all versions) | No maintained release exists (the advisory offers `jiff`/`time`, which would change the serialized timestamp format and break existing report files) and no vulnerability is known | `cargo audit` reports no vulnerability; the advisory is the single entry in `deny.toml` `ignore`, with a written reason. Migration is tracked in `docs/security/SECURITY_AUDIT.md` (F13) |
+
+`webpki-roots` (transitive through `reqwest`/`rustls`) ships the Mozilla root
+store under `CDLA-Permissive-2.0`, a permissive data licence; it is explicitly
+allowed in `deny.toml` rather than silently accepted.
+
+## 5. Known trade-offs
 
 | Choice | Cost | Why accepted |
 | --- | --- | --- |
@@ -81,7 +91,7 @@ dependency addition cannot land without passing it.
 | Both `printpdf` and Chromium | Two code paths | One always works; the other is better when available |
 | `axum` + `tokio` in a desktop tool | ~1.5 MB of binary | The same server powers the console and the tests |
 
-## 5. Binary size
+## 6. Binary size
 
 Release profile: `lto = "thin"`, `strip = "symbols"`,
 `codegen-units = 1`. Report the measured size from `ls -lh` after

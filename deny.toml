@@ -1,7 +1,11 @@
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+# RUSTSEC-2026-0543: chrono is unmaintained as a whole and no maintained
+# release exists. There is no known vulnerability, and replacing the timestamp
+# type would change the serialized report format, so the migration is tracked
+# separately (SECURITY_AUDIT.md, finding F13) instead of being forced here.
+ignore = ["RUSTSEC-2026-0543"]
 
 [licenses]
 version = 2
@@ -15,6 +19,9 @@ allow = [
     "Unicode-3.0",
     "Zlib",
     "MPL-2.0",
+    # Data licence of the Mozilla root store bundled by webpki-roots, which
+    # rustls uses for TLS verification. Permissive, no copyleft terms.
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
 

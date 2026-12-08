@@ -67,7 +67,7 @@ instrumentation, no attempt to exploit a running service.
 | Update trust | signature before parse, SHA-256 + length, HTTPS-only, channel gating | 12 update tests + OpenSSL demo |
 | Fail-closed updates | no pinned key → exit 2, no silent acceptance | CLI test |
 | Memory safety | `unsafe_code = "forbid"` workspace lint | `Cargo.toml` |
-| Dependency policy | `deny.toml` (advisories, licences, sources, wildcards) | configured; `cargo-deny` not installed on this host |
+| Dependency policy | `deny.toml` (advisories, licences, sources, wildcards) | `cargo-deny` 0.22.3 (released binary) passes locally and in CI; one unmaintained advisory ignored by design (F13) |
 | No secrets in the repository | no key material; trust root is `null`; secret-scan workflow | `trust.json`, workflow |
 
 ## Findings
@@ -84,10 +84,11 @@ Severity reflects impact in the intended local, single-operator deployment.
 | F6 | Report fingerprints detect edits but not forgery: anyone who rewrites the whole report can recompute them. | Medium | Accepted; publisher signing is a separate, unimplemented feature. The update verifier does not sign reports |
 | F7 | The AI path can send the evidence package to any configured endpoint. | Medium | Operator-controlled and documented; default is localhost; `--no-model` avoids all egress. No allow-list of endpoints |
 | F8 | Update manifests can be replayed: there is no signed expiry or monotonic counter. | Low | An old signed manifest can hide a newer release but cannot force an install; `check` never downgrades |
-| F9 | No secret scanning had run in CI at review time. | Low | Workflow added in this cycle; first run pending |
+| F9 | No secret scanning had run in CI at review time. | Low | The secret-scan job ran on 2026-12-08 and reported success, but TruffleHog logged `BASE and HEAD commits are the same` and therefore scanned nothing. The working tree and full git history were scanned manually for key patterns with no result; the workflow needs a base ref before its success means a scan happened |
 | F10 | Plugins are verified but never executed, so there is no sandbox to assess. | Informational | Execution is not implemented; nothing to exploit |
-| F11 | `cargo-deny` is configured but was not installed on this host, so the advisory database was not queried locally. | Low | CI job exists; result must be observed before calling dependencies audited |
+| F11 | `cargo-deny` was not installed on the validation host at review time, so the advisory database had not been queried there. | Low | Closed for 0.2.0: `cargo-deny` 0.22.3 was run against this lock file and `cargo-audit` 0.23.0 ran in CI; no vulnerabilities were reported. The one unmaintained advisory is F13 |
 | F12 | Console responses are gzip-compressed; a future page reflecting secrets could enable compression side channels. | Informational | No secrets are rendered; local-only service |
+| F13 | `chrono` is unmaintained as a whole (RUSTSEC-2026-0543); there is no maintained release and no safe upgrade. | Low | Accepted for 0.2.0: no known vulnerability, and replacing the timestamp type would change the serialized report format that stored reports depend on. Ignored explicitly in `deny.toml`; migration to `jiff` or `time` is the documented follow-up |
 
 No critical or high findings were identified in this review. That is not a
 guarantee: the review was not adversarial beyond the author's own attempts.
