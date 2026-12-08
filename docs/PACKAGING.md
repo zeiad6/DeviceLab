@@ -122,7 +122,9 @@ with the archive's real length and SHA-256; a tampered manifest failed.
 
 `.github/workflows/ci.yml` builds the deb, rpm, tarball and SBOM on every push,
 checks their contents, writes a manifest from the artifacts and uploads them.
-`SHA256SUMS` is verified with `sha256sum --check`.
+`SHA256SUMS` is verified with `sha256sum --check`. Every action reference is
+pinned by a full commit SHA, the workflow token is read-only, and Syft is
+pinned to v1.57.2, the version used for the recorded SBOM.
 
 `.github/workflows/release.yml` is manual and has a different contract:
 

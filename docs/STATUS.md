@@ -44,7 +44,7 @@ code.
 | CLI | Done | detect/run/report/verify/definitions/runs/plugins/bench/l10n/ai/update/serve |
 | Packaging | Done | `.tar.gz`, `.deb`, `.rpm`, CycloneDX SBOM, `SHA256SUMS`; contents inspected; two runs at `24f0538` byte-identical; rpm carries the same binary as the deb/tarball; AppImage skipped because the tool is absent; a rebuilt binary was not compared |
 | Release signing | Done locally | `update sign` and a throwaway-key end-to-end run; production key `BLOCKED_WITH_REASON` |
-| CI workflows | Implemented, not verified | Linux validate, Windows/macOS check, package+SBOM, advisories/deny/secret scan, manual signed release; no push was made |
+| CI workflows | Implemented, not verified | Linux validate, Windows/macOS check, package+SBOM, advisories/deny/secret scan, manual signed release; all 33 action references pinned by full commit SHA; no push was made |
 
 ## Not started
 
@@ -110,7 +110,13 @@ code.
   JSON/HTML/CSV and the database; `verify` returned `VERIFIED` with a matching
   fingerprint and a valid 14-record evidence chain.
 - Workflow static check: `actionlint` 1.7.12 reports no errors for `ci.yml`,
-  `security.yml`, `ai.yml` or `release.yml`.
+  `security.yml`, `ai.yml`, `docs.yml` or `release.yml`.
+- CI action pinning: all 33 `uses:` references resolve to full 40-hex commit
+  SHAs (checkout v4.4.0, rust-cache v2.9.3, upload-artifact v4.6.2,
+  download-artifact v4.3.0, setup-python v5.6.0, anchore v0.24.4); no moving
+  tag remains. `dtolnay/rust-toolchain` pins a commit in master history with
+  `toolchain: stable` because that input is mandatory, and Syft is pinned to
+  v1.57.2. `.github/dependabot.yml` requests weekly grouped action updates.
 
 The suite covers: error codes, status honesty, HAL simulator profiles, every
 built-in test's PASS/WARNING/FAIL/NOT_AVAILABLE path, planning, orchestration,

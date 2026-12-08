@@ -114,7 +114,9 @@ fail closed when the key is absent?
 - `devicelab update keygen` and `update sign`; release workflow signs with `RELEASE_SIGNING_KEY`,
   verifies the signature, writes the public key and removes the key file.
 - CI: Linux validate, Windows/macOS compile check, package + SBOM job,
-  dependency/licence audit, secret scan that actually scans.
+  dependency/licence audit, secret scan that actually scans. All GitHub Action
+  references are pinned by full commit SHA, Syft is pinned to v1.57.2, and the
+  workflow token is read-only.
 
 **Tools:** `dpkg-deb`, `rpmbuild`, `syft`, `sha256sum`, `fakeroot`,
 `mksquashfs`, `cargo deny`, `cargo audit`, GitHub Actions.

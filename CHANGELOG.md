@@ -44,7 +44,12 @@ has been created or signed; versions below describe repository states.
 - **CI/CD**: Windows/macOS compile check, Linux package + SBOM job, a secret
   scan run from a pinned `trufflehog:3.100.1` image over pull-request diffs and
   the full history, and a manual signed release workflow that fails without the
-  signing secret.
+  signing secret. Every action reference is pinned by a full commit SHA
+  instead of a moving tag; `dtolnay/rust-toolchain` passes `toolchain: stable`
+  because that input is mandatory under a SHA ref, and Syft is pinned to
+  v1.57.2 (the version behind the recorded SBOM). Workflow tokens stay
+  read-only, and Dependabot requests weekly grouped action updates; the
+  `master` SHA of the toolchain action is refreshed manually.
 
 ### Changed
 

@@ -99,8 +99,9 @@ Real runs, not sketches:
   payload digest for `/usr/bin/devicelab` equals the cargo binary and the
   tarball/deb members (`5e9bcb95…`), because the spec no longer runs
   `brp-strip`. The earlier rpm carried a rewritten binary.
-- Workflow static check: `actionlint` 1.7.12 reports no errors for all four
-  workflow files.
+- Workflow static check: `actionlint` 1.7.12 reports no errors for all five
+  workflow files. All 33 action references pin full commit SHAs, no moving tag
+  remains, and Syft is pinned to v1.57.2.
 
 ## What is genuinely new in 0.3.0
 

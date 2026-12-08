@@ -75,6 +75,11 @@ Severity: **High** = product claim would be false or a trust boundary weak;
   traversal; both have tests.
 - **Strict CSP.** The console has no inline handlers or inline styles; dynamic
   gauge values are set through CSSOM, keeping the policy enforceable.
+- **Pinned CI actions.** All 33 `uses:` references pin full commit SHAs;
+  `dtolnay/rust-toolchain` is a composite action whose `toolchain` input is
+  mandatory, so it pins a master commit and passes `toolchain: stable`, and
+  Syft is pinned to v1.57.2. No moving tag remains, `actionlint` 1.7.12 is
+  clean, and every workflow keeps `permissions: contents: read`.
 
 ## How to reproduce the verification
 
