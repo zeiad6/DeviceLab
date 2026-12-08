@@ -79,9 +79,9 @@ jobs:
       - name: Verify packages
         run: |
           set -euo pipefail
-          dpkg-deb -c target/dist/*.deb | grep -q 'usr/bin/devicelab'
-          rpm -qlp target/dist/*.rpm | grep -q '^/usr/bin/devicelab$'
-          tar -tzf target/dist/*.tar.gz | grep -q '^devicelab-[^/]*/devicelab$'
+          dpkg-deb -c target/dist/*.deb | grep 'usr/bin/devicelab' >/dev/null
+          rpm -qlp target/dist/*.rpm | grep '^/usr/bin/devicelab$' >/dev/null
+          tar -tzf target/dist/*.tar.gz | grep '^devicelab-[^/]*/devicelab$' >/dev/null
           test -s target/dist/*.cdx.json
           (cd target/dist && sha256sum --check SHA256SUMS)
       - name: Write a manifest from the artifacts
