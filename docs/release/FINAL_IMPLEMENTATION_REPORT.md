@@ -87,6 +87,11 @@ Real runs, not sketches:
 - Loopback guard: the packaged binary exited 2 with `the console binds to
   loopback only` for `--bind 0.0.0.0:7792`; `api_server::serve` enforces the
   same rule without the CLI, and a test covers `0.0.0.0` and `[::]`.
+- Release smoke on the packaged binary: `run --simulate healthy-laptop` wrote
+  JSON/HTML/CSV and the database; `verify` returned `VERIFIED`, fingerprint
+  matched and the evidence chain held 14 records.
+- Workflow static check: `actionlint` 1.7.12 reports no errors for all four
+  workflow files.
 
 ## What is genuinely new in 0.3.0
 

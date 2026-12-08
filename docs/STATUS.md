@@ -99,6 +99,11 @@ code.
   `the console binds to loopback only`, while `127.0.0.1` served the console and
   the sandboxed report header. `api_server::serve` refuses on its own, so the
   library, not only the CLI, enforces this.
+- Release smoke on the packaged binary: `run --simulate healthy-laptop` wrote
+  JSON/HTML/CSV and the database; `verify` returned `VERIFIED` with a matching
+  fingerprint and a valid 14-record evidence chain.
+- Workflow static check: `actionlint` 1.7.12 reports no errors for `ci.yml`,
+  `security.yml`, `ai.yml` or `release.yml`.
 
 The suite covers: error codes, status honesty, HAL simulator profiles, every
 built-in test's PASS/WARNING/FAIL/NOT_AVAILABLE path, planning, orchestration,
