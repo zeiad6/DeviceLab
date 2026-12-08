@@ -4,8 +4,8 @@ All notable changes to DeviceLab. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-DeviceLab has not been published. Versions below describe repository states, not
-distributed releases.
+The source is published at https://github.com/zeiad6/DeviceLab. No binary release
+has been created or signed; versions below describe repository states.
 
 ## [0.2.0] — 2026-12-07
 
@@ -78,7 +78,12 @@ distributed releases.
 - Added `docs/security/SECURITY_AUDIT.md` with twelve findings (no critical or
   high), accepted risks and an ordered remediation list.
 - Secret-scan (TruffleHog verified-only), `cargo-audit` and `cargo-deny`
-  workflows added. They had not run on GitHub at the time of this entry.
+  workflows added.
+- Dependency upgrades after the first advisory run on GitHub: `ed25519-dalek` 3
+  (curve25519-dalek 5.1.0), `rusqlite` 0.43 (libsqlite3-sys 0.40.0), `printpdf`
+  0.13 (lopdf 0.47.0) and `rust_xlsxwriter` 0.105 (zip 9.7.3). These versions
+  clear RUSTSEC-2026-0620, RUSTSEC-2026-0459, RUSTSEC-2026-0187 and the zip
+  extraction advisories (RUSTSEC-2026-0367, -0368, -0369, -0429, -0545, -0548).
 
 ### Known limitations
 

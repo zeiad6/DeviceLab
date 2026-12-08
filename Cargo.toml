@@ -24,7 +24,7 @@ members = [
 [workspace.package]
 version = "0.2.0"
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.89"
 license = "Apache-2.0"
 authors = ["ZeidexSoft"]
 homepage = "https://zeidexsoft.com"
@@ -59,15 +59,15 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 fluent-bundle = "0.16"
 fluent-syntax = "0.12"
 futures = "0.3"
-printpdf = { version = "0.8", default-features = false, features = ["png"] }
+printpdf = { version = "0.13", default-features = false, features = ["png"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
-rust_xlsxwriter = "0.80"
+rusqlite = { version = "0.43", features = ["bundled"] }
+rust_xlsxwriter = "0.105"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

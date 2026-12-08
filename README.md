@@ -11,6 +11,8 @@ Hardware diagnostics with evidence-backed verdicts.
 > الحالة التفصيلية في [docs/STATUS.md](docs/STATUS.md) والقيود في
 > [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md).
 
+**المستودع:** https://github.com/zeiad6/DeviceLab — لا يوجد إصدار ثنائي موقّع بعد.
+
 ![Operator console, dark theme](docs/assets/screenshots/dashboard-dark.png)
 
 ---
@@ -145,12 +147,12 @@ cargo test --workspace
 cargo build --release --locked -p devicelab-cli --bin devicelab
 ```
 
-المتطلبات: Rust مستقر (edition 2024، `rust-version = 1.88`)، و`gcc` لبناء SQLite
+المتطلبات: Rust مستقر (edition 2024، `rust-version = 1.89`)، و`gcc` لبناء SQLite
 المضمّن (`rusqlite` بميزة `bundled`). أدوات اختيارية: Chromium لـ PDF العربي،
 و`smartctl` لصحة التخزين.
 
 قياسات 2026-12-07 على aarch64 Ubuntu 26.04 (PRoot): **215 اختباراً، 0 فشل**؛
-البناء النصي `target/release/devicelab` بحجم 10,377,040 بايت، PIE، stripped،
+البناء النصي `target/release/devicelab` بحجم 9,984,352 بايت، PIE، stripped،
 يعتمد ديناميكياً على `libc/libm/libgcc_s`. هذه الأرقام محلية وليست وعداً بأن
 البناء يعمل على منصتك.
 

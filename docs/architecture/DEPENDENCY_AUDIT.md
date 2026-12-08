@@ -16,12 +16,12 @@ costs, and which licence it carries.
 | `thiserror` | 2 | everywhere | Typed errors without boilerplate | MIT OR Apache-2.0 |
 | `chrono` | 0.4 | reports, DB | RFC 3339 timestamps with serde | MIT OR Apache-2.0 |
 | `uuid` | 1 | reports, DB | Run and report identifiers | Apache-2.0 OR MIT |
-| `rusqlite` | 0.32 | DB | Bundled SQLite: no system dependency | MIT |
-| `printpdf` | 0.8 | reports | Pure-Rust PDF with no C toolchain | MIT |
-| `rust_xlsxwriter` | 0.80 | reports | Real XLSX with formatting, no Excel | MIT OR Apache-2.0 |
+| `rusqlite` | 0.43 | DB | Bundled SQLite: no system dependency | MIT |
+| `printpdf` | 0.13 | reports | Pure-Rust PDF with no C toolchain | MIT |
+| `rust_xlsxwriter` | 0.105 | reports | Real XLSX with formatting, no Excel | MIT OR Apache-2.0 |
 | `reqwest` | 0.12 | AI client | Rustls, no OpenSSL | MIT OR Apache-2.0 |
 | `sha2` | 0.10 | reports, AI | SHA-256 fingerprints and model hashes | MIT OR Apache-2.0 |
-| `ed25519-dalek` | 2 | security | Update signature verification | BSD-3-Clause |
+| `ed25519-dalek` | 3 | security | Update signature verification | BSD-3-Clause |
 | `fluent-bundle` / `fluent-syntax` | 0.16 / 0.12 | i18n | Mozilla's localization format | Apache-2.0 OR MIT |
 | `unic-langid` | 0.9 | i18n | BCP-47 parsing | MIT OR Apache-2.0 |
 | `unicode-bidi` | 0.3 | i18n | Direction metadata | MIT OR Apache-2.0 |

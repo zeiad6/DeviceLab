@@ -52,8 +52,8 @@ Node 22.22.1, Chromium headless available.
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean.
 - `cargo fmt --all -- --check`: clean.
 - Release build: `target/release/devicelab`, version `devicelab 0.2.0`,
-  10,377,040 bytes, aarch64 PIE, stripped, dynamic `libc`/`libm`/`libgcc_s`.
-  Local SHA-256 `fdd9158292039f68273f41ae26b6e54964f89307b47e839a78daa6521340c5ab`
+  9,984,352 bytes, aarch64 PIE, stripped, dynamic `libc`/`libm`/`libgcc_s`.
+  Local SHA-256 `66205275d93562adfae8a79e138fde77de9dac54419bddcd5267153b37c4a3f0`
   — an identifier for one local build, not a published checksum.
 - Release-mode end-to-end: `run --simulate healthy-laptop` produced JSON, HTML,
   PDF (4 pages), XLSX and CSV plus a 118,784-byte database; `verify` returned

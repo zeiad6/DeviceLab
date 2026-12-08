@@ -36,9 +36,11 @@ jobs:
           python3 - <<'PY'
           import json
           from pathlib import Path
-          narrative = json.loads(Path("target/ai-reports/narrative.json").read_text(encoding="utf-8"))
-          assert narrative["locale"] == "ar"
-          assert narrative["source"] == "deterministic_fallback"
+          document = json.loads(Path("target/ai-reports/narrative.json").read_text(encoding="utf-8"))
+          # The CLI writes {"narrative": {...}, "source": ..., "attempts": ...}
+          narrative = document["narrative"]
+          assert document["source"] == "deterministic_fallback", document["source"]
+          assert narrative["locale"] == "ar", narrative["locale"]
           assert narrative["sections"], narrative
           arabic = any("\u0600" <= ch <= "\u06ff" for ch in narrative["headline"])
           assert arabic, narrative["headline"]

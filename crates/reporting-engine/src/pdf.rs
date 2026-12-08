@@ -12,8 +12,8 @@
 
 use devicelab_common::{RiskLevel, TestStatus};
 use printpdf::{
-    BuiltinFont, Color, Mm, Op, PdfDocument, PdfPage, PdfSaveOptions, Point, Pt, Rect, Rgb,
-    TextItem,
+    BuiltinFont, Color, Mm, Op, PaintMode, PdfDocument, PdfFontHandle, PdfPage, PdfSaveOptions,
+    Point, Pt, Rect, Rgb, TextItem,
 };
 use qrcode::QrCode;
 
@@ -249,11 +249,11 @@ impl Writer {
             y: Pt::from(Mm(PAGE_H - top)),
             width: Pt::from(Mm(width)),
             height: Pt::from(Mm(height)),
+            mode: Some(PaintMode::Fill),
+            winding_order: None,
         };
         self.ops.push(Op::SetFillColor { col: color(rgb) });
-        self.ops.push(Op::DrawPolygon {
-            polygon: rect.to_polygon(),
-        });
+        self.ops.push(Op::DrawRectangle { rectangle: rect });
     }
 
     fn text(&mut self, x: f32, top: f32, value: &str, size: f32, bold: bool, rgb: Rgba) {
@@ -264,17 +264,16 @@ impl Writer {
         };
         let baseline = top + size * 0.352_8 * 0.78;
         self.ops.push(Op::StartTextSection);
-        self.ops.push(Op::SetFontSizeBuiltinFont {
+        self.ops.push(Op::SetFont {
+            font: PdfFontHandle::Builtin(font),
             size: Pt(size),
-            font,
         });
         self.ops.push(Op::SetFillColor { col: color(rgb) });
         self.ops.push(Op::SetTextCursor {
             pos: Point::new(Mm(x), Mm(PAGE_H - baseline)),
         });
-        self.ops.push(Op::WriteTextBuiltinFont {
+        self.ops.push(Op::ShowText {
             items: vec![TextItem::Text(pdf_safe(value))],
-            font,
         });
         self.ops.push(Op::EndTextSection);
     }
@@ -394,11 +393,11 @@ fn add_footers(pages: &mut [Vec<Op>], report: &Report) {
             y: Pt::from(Mm(PAGE_H - top)),
             width: Pt::from(Mm(CONTENT_W)),
             height: Pt::from(Mm(0.25)),
+            mode: Some(PaintMode::Fill),
+            winding_order: None,
         };
         ops.push(Op::SetFillColor { col: color(BORDER) });
-        ops.push(Op::DrawPolygon {
-            polygon: line.to_polygon(),
-        });
+        ops.push(Op::DrawRectangle { rectangle: line });
         let left = format!(
             "DeviceLab {} - report {} - sha256 {}",
             report.tool_version, report.report_id, short
@@ -410,17 +409,16 @@ fn add_footers(pages: &mut [Vec<Op>], report: &Report) {
             (PAGE_W - MARGIN - text_width(&right, 6.8, false), right),
         ] {
             ops.push(Op::StartTextSection);
-            ops.push(Op::SetFontSizeBuiltinFont {
+            ops.push(Op::SetFont {
+                font: PdfFontHandle::Builtin(font),
                 size: Pt(6.8),
-                font,
             });
             ops.push(Op::SetFillColor { col: color(MUTED) });
             ops.push(Op::SetTextCursor {
                 pos: Point::new(Mm(x), Mm(PAGE_H - (top + 4.0))),
             });
-            ops.push(Op::WriteTextBuiltinFont {
+            ops.push(Op::ShowText {
                 items: vec![TextItem::Text(pdf_safe(&value))],
-                font,
             });
             ops.push(Op::EndTextSection);
         }

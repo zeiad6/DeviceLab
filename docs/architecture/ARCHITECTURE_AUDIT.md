@@ -14,7 +14,7 @@ tree, not from a plan.
 | Rust source lines | ~14 700 |
 | Tests before 0.2.0 | 128 (`cargo test --workspace`) |
 | `unsafe` blocks | 0 — the workspace lints set `unsafe_code = "forbid"` |
-| Edition | 2024, MSRV 1.88 |
+| Edition | 2024, MSRV 1.89 |
 
 The baseline was measured by running the suite before any edit, so the 128 is
 an observed count rather than an estimate.

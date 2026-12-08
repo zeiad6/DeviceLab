@@ -84,13 +84,16 @@ impl Report {
         let pdf_path = directory.join("report.pdf");
         std::fs::write(&html_path, self.render_html())?;
 
-        let result = print(&browser, &html_path, &pdf_path);
-        let bytes = match result {
-            Ok(()) => std::fs::read(&pdf_path),
-            Err(error) => Err(error),
-        };
+        // A missing `timeout`, a browser crash or a browser that writes no PDF
+        // are all reasons to fall back to the native edition, not reasons to
+        // fail the report. Disk read errors keep their own `Io` variant.
+        let result = print(&browser, &html_path, &pdf_path)
+            .map_err(|error| {
+                ReportError::External(format!("the PDF browser could not run: {error}"))
+            })
+            .and_then(|()| std::fs::read(&pdf_path).map_err(ReportError::from));
         let _ = std::fs::remove_dir_all(&directory);
-        let bytes = bytes?;
+        let bytes = result?;
         if !bytes.starts_with(b"%PDF") {
             return Err(ReportError::External(
                 "Chromium produced a file that is not a PDF".to_owned(),

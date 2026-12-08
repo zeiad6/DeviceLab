@@ -472,7 +472,7 @@ impl Database {
                     outcome.component.as_str(),
                     outcome.status.as_str(),
                     outcome.confidence,
-                    outcome.duration_ms,
+                    i64::try_from(outcome.duration_ms).unwrap_or(i64::MAX),
                     iso(&outcome.started_at),
                     iso(&outcome.finished_at),
                     outcome.error.as_ref().map(|error| error.code.code()),

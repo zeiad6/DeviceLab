@@ -18,8 +18,9 @@ known gap in `0.2.0`.
 5. **No installers or packaged artifacts.** Only an uncompressed release binary
    was built. No `.deb`, `.rpm`, AppImage, Flatpak, Snap, `.msi`, `.dmg`, APK,
    ISO or container image.
-6. **No release has been published or signed.** There is no remote, no release
-   key and no pinned production update key.
+6. **No binary release has been published or signed.** The source repository is
+   public, but there is no GitHub Release, no release key and no pinned
+   production update key.
 
 ## Diagnostics
 

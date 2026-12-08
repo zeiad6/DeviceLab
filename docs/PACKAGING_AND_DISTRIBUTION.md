@@ -10,18 +10,18 @@ and what is deliberately not produced. No binary has been published.
 cargo build --release --locked -p devicelab-cli --bin devicelab
 ```
 
-Measured on 2026-12-07, aarch64 Ubuntu 26.04 (PRoot), Rust 1.99.1:
+Measured on 2026-12-08, aarch64 Ubuntu 26.04 (PRoot), Rust 1.99.1:
 
 | Property | Value |
 |---|---|
 | Output | `target/release/devicelab` |
 | Version | `devicelab 0.2.0` |
-| Size | 10,377,040 bytes (~9.9 MiB) |
+| Size | 9,984,352 bytes (~9.5 MiB) |
 | Format | ELF 64-bit LSB PIE, ARM aarch64 |
 | Symbols | stripped |
 | Linkage | dynamic: `libc`, `libm`, `libgcc_s`, loader `/lib/ld-linux-aarch64.so.1` |
-| Build time | 10m 03s for the first clean 0.2.0 build on 3 cores; incremental rebuilds are 1–2 minutes |
-| SHA-256 of this local build | `fdd9158292039f68273f41ae26b6e54964f89307b47e839a78daa6521340c5ab` |
+| Build time | 10m 51s for the first clean build after the dependency upgrades on 3 cores; incremental rebuilds are 1–2 minutes |
+| SHA-256 of this local build | `66205275d93562adfae8a79e138fde77de9dac54419bddcd5267153b37c4a3f0` |
 
 That hash identifies one local build. It is **not** a published checksum and
 must not be used to authenticate a download.
@@ -91,7 +91,7 @@ and the detached Ed25519 signature covers the manifest. See
 | Android APK / iOS app | Not built | No mobile adapters |
 | Bootable ISO/USB image | Not built | No kernel/firmware image and no machine to boot-test it |
 | Container image | Not built | No deployment target; the tool reads host hardware and would see the container |
-| GitHub Release | Not created | No remote, no release key, owner approval required |
+| GitHub Release | Not created | No release key and no owner approval; source repository only |
 | SBOM | Not generated | Planned; `cargo metadata`/CycloneDX integration not implemented |
 
 The update verifier exists so that a self-hosted channel can be audited now.
