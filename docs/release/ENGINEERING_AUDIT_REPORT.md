@@ -162,16 +162,22 @@ Canonical full list: [KNOWN-LIMITATIONS](../KNOWN-LIMITATIONS.md); traceability:
 
 ## Dependency changes
 
-**None.** No new Cargo/npm/Python dependencies; no lockfile changes. External verification tool `@axe-core/cli` was invoked temporarily with `npx`, not added to project. No secrets/models/artifacts generated inside repo except real current screenshots; `dist` untouched.
+**No new dependency.** `Cargo.lock`: update `serde`, `serde_core`, `serde_derive` `1.0.229`→`1.0.230`, replacing a **yanked** patch release reported by `cargo-deny`; no API addition. No npm/Python project dependency. External verification tool `@axe-core/cli` was invoked temporarily with `npx`, not added to project. No secrets/models/artifacts generated inside repo except real current screenshots; `dist` untouched.
 
 ## Commits / branch / PR
 
 - Starting commit `9018fe8b6411ba9ce501c8373d96e7248574ecf7`
-- Resulting commit(s): recorded after commit creation; no history rewriting; no force push
+- Resulting commit `7747835d33c593d3c01099fec84606e63c6c6ec1`: full audit + remediation
+- Resulting commit `8f777a4`: SonarCloud rendering + DOM-XSS + reliability remediation
+- Additional dependency/report commits are created on this branch; no history rewriting; no force push
 - Branch `engineering/devicelab-complete-audit`
 - Branch URL: https://github.com/zeiad6/DeviceLab/tree/engineering/devicelab-complete-audit
-- Pull request URL: created after push; **not merged**; `main` unchanged
+- Pull request URL: https://github.com/zeiad6/DeviceLab/pull/3; **not merged**; `main` remains at starting commit `9018fe8`
 - Release URL: none; no publication
+
+### Remote checks observed on pushed commits
+
+On `8f777a4`, remote `CI`, `Docs`, `AI`, `SonarCloud`, Windows/macOS/Linux checks, `Security` secret scan, and advisory dependency/license checks passed; **only** `Security` `Dependency advisories and policy` failed on yanked `serde`,`serde_core`,`serde_derive` `1.0.229`. This session updates `serde`→`1.0.230`, which must be observed on the new pushed commit. Earlier `SonarCloud` on `7747835` had 12 issues; current `SonarCloud` on `8f777a4` is green. Non-blocking Node.js 20 deprecation annotations remain. No check was marked passed without an observed result.
 
 ## Release readiness verdict
 

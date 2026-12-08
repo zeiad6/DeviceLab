@@ -20,6 +20,8 @@ has been created or signed; versions below describe repository states.
 
 ### Changed
 
+- Update `serde`, `serde_core`, and `serde_derive` in `Cargo.lock` from
+  yanked `1.0.229` to `1.0.230`; no API/dependency addition.
 - `CI`: use locked test/clippy commands, add `cargo doc --workspace --no-deps
   --locked`, and deny rustdoc warnings.
 - Correct stale console wording and pushed/unpushed status in living docs.
