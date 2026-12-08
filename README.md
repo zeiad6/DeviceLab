@@ -1,181 +1,178 @@
 # DeviceLab
 
-**منصة فحص وتشخيص عتاد مع أدلة قابلة للتحقق.**
-Hardware diagnostics with evidence-backed verdicts.
+**Hardware inspection and diagnostics with evidence you can verify.**
+Built by [ZeidexSoft](https://zeidexsoft.com). Apache-2.0.
 
-> **الإصدار:** `0.2.0`. المنفَّذ: محرّك التشخيص، طبقة تجريد العتاد، المنسّق،
-> التقييم، الأدلة، التقارير الخمسة (JSON/HTML/CSV/PDF/XLSX)، قاعدة SQLite،
-> محرّك القياس، منطق الأعطال، التحقق من الإضافات، محرّك التحديث الموقّع،
-> السرد المدفوع بالأدلة، لوحة تحكم محلية، و16 لغة. **Linux فقط** حتى الآن؛
-> المحوّلات الأخرى وبيئة الإقلاع وتطبيقات الهاتف وموقّع الإصدارات غير منفّذة.
-> الحالة التفصيلية في [docs/STATUS.md](docs/STATUS.md) والقيود في
-> [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md).
+> **Version 0.3.0.** The diagnostic engine, Linux adapter, evidence chain,
+> five report formats, instrument console, local AI runtime, signed-update
+> path and Linux packages are implemented. **Linux is the supported platform.**
+> Windows and macOS adapters exist and are fixture-tested but have never run on
+> real hardware. No production update key is pinned yet, so the official update
+> channel fails closed. Details: [STATUS.md](docs/STATUS.md),
+> [KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md).
 
-**المستودع:** https://github.com/zeiad6/DeviceLab — لا يوجد إصدار ثنائي موقّع بعد.
+![DeviceLab operator console, dark theme](docs/assets/screenshots/dashboard-dark.png)
 
-![Operator console, dark theme](docs/assets/screenshots/dashboard-dark.png)
+## The rule
 
----
+**Not finding a problem is not proof that the component is healthy.**
 
-## المبدأ الأساسي
+Every test outcome carries one of six statuses, and only `PASS` is a success:
 
-لا يجوز اعتبار عدم اكتشاف مشكلة دليلاً على سلامة المكوّن.
-
-كل نتيجة اختبار تحمل واحدة من ست حالات، ولا يُعدّ أي منها نجاحاً إلا `PASS`:
-
-| الحالة | المعنى |
+| Status | Meaning |
 |---|---|
-| `PASS` | نُفّذ الاختبار واجتاز الجهاز المعيار |
-| `FAIL` | نُفّذ الاختبار وكشف مشكلة |
-| `WARNING` | مؤشرات غير طبيعية دون جزم |
-| `NOT_AVAILABLE` | المنصة أو الجهاز لا يوفّر البيانات (يُسجَّل السبب) |
-| `NOT_TESTED` | لم يُنفّذ الاختبار (وضع أسرع، إلغاء، استبعاد) |
-| `INCONCLUSIVE` | بيانات غير كافية للحكم |
+| `PASS` | The test ran and the machine met the criterion. |
+| `FAIL` | The test ran and found a problem. |
+| `WARNING` | Abnormal indicators, not conclusive. |
+| `NOT_AVAILABLE` | The platform or device does not expose the data; the reason is recorded. |
+| `NOT_TESTED` | The test did not run (fast mode, cancellation, exclusion). |
+| `INCONCLUSIVE` | Not enough data to decide. |
 
-كل نتيجة تحمل **دليلاً** (payload + SHA-256)، ووقت القياس، ومصدره، ودرجة ثقة.
+Each outcome carries evidence (payload + SHA-256), a measured time, a source
+and a confidence value. Reports are hash-linked and can be verified later with
+`devicelab verify`.
 
-التقييم ثلاثة أرقام منفصلة — Health وCoverage وConfidence — ولا يُسمح لعطل حرج
-بالاختفاء خلف متوسط مرتفع (فشل حرج يحدّ الدرجة بـ59، وتحذير على مكوّن حرج
-يحدّها بـ79). إذا كانت التغطية أقل من 50% يُوسم التقييم **مؤقتاً (provisional)**
-في JSON وفي HTML. تشغيل المحاكي يحمل `simulation: true` وبانراً ظاهراً، ولا
-يُعرض أبداً كدليل عتاد.
+Health, coverage and confidence are three separate numbers. A critical failure
+caps the grade at 59; a critical warning caps it at 79; coverage below 50% marks
+the assessment **provisional**. A simulator run is labelled `simulation: true`
+with a visible banner and is never presented as hardware evidence.
 
-## ماذا يعمل الآن
+## Quick start
 
 ```bash
-# 1) فحص جهاز حقيقي على Linux (procfs/sysfs/DMI)
+# Inspect this Linux machine (procfs, sysfs, DMI)
 cargo run -p devicelab-cli -- detect
 
-# 2) فحص كامل بكل صيغ التقارير + قاعدة محلية
+# Full run, every report format, local database
 cargo run -p devicelab-cli -- run \
     --mode standard --out ./reports \
     --format json --format html --format csv --format pdf --format xlsx \
     --db ./devicelab.db
 
-# 3) نفس المسار على محاكي عتاد حتمي (بدون جهاز حقيقي)
+# Deterministic hardware simulator (no real device needed)
 cargo run -p devicelab-cli -- run \
     --simulate worn-phone --mode standard --out ./reports
 
-# 4) التحقق من بصمة التقرير وسلسلة الأدلة
+# Verify the fingerprint and the evidence chain
 cargo run -p devicelab-cli -- verify ./reports/<id>.json
 
-# 5) لوحة التحكم المحلية (loopback فقط)
-cargo run -p devicelab-cli -- serve \
-    --db ./devicelab.db --reports ./reports
+# Local, read-only operator console (loopback only)
+cargo run -p devicelab-cli -- serve --db ./devicelab.db --reports ./reports
 # http://127.0.0.1:7717
 
-# 6) قياس الأداء (CPU / ذاكرة / تخزين اختياري)
+# Microbenchmarks
 cargo run -p devicelab-cli -- bench --quick
-cargo run -p devicelab-cli -- bench --storage-dir /tmp/devicelab-bench
 
-# 7) تدقيق الترجمة
-cargo run -p devicelab-cli -- l10n check --min-percent 100
+# Local AI: pull a pinned model, serve it, compose a narrative
+cargo run -p devicelab-cli -- ai pull
+cargo run -p devicelab-cli -- ai serve
+cargo run -p devicelab-cli -- ai compose ./reports/<id>.json --locale en
 
-# 8) سرد عربي مدفوع بالأدلة، بلا نموذج
-cargo run -p devicelab-cli -- ai compose ./reports/<id>.json \
-    --locale ar --no-model --out ./reports/narrative.json
-
-# 9) التحقق من مانيفست تحديث موقّع
+# Signed updates: verify, download, install, roll back
 cargo run -p devicelab-cli -- update trust
-cargo run -p devicelab-cli -- update check ./manifest.json ./manifest.sig
+cargo run -p devicelab-cli -- update download ./update.json \
+    --signature ./update.json.sig --key <hex> --version 0.3.0 --dir ./staging
 
-# 10) التحقق من توقيع إضافة قبل تشغيلها (التحقق فقط؛ لا تنفيذ بعد)
-cargo run -p devicelab-cli -- plugins verify manifest.json ./bin/plugin --key <hex-pubkey>
+# Localisation coverage
+cargo run -p devicelab-cli -- l10n check --min-percent 100
 ```
 
-### محاكي العتاد
+## What 0.3.0 adds
 
-أربعة ملفات تعريف حتمية، موسومة بوضوح داخل التقرير:
-
-- `healthy-laptop`
-- `throttling-laptop`
-- `worn-phone`
-- `desktop` (بلا بطارية — تُظهر `NOT_AVAILABLE` ولا تُحتسب كنجاح)
-
-## ما بُني في 0.2.0
-
-| المجال | الحالة |
+| Area | State |
 |---|---|
-| تشخيص Linux | ترددات CPU لكل نواة، عدّادات EDAC، حرارة تحت حمل محدود، SMART اختياري، جرد CPU/RAM/تخزين/GPU/شبكة/صوت |
-| التقارير | JSON، HTML (RTL + QR)، CSV، PDF (native + Chromium للنص المشكَّل)، XLSX بخمس أوراق |
-| التحقق | بصمة canonical-JSON + سلسلة أدلة SHA-256، أمر `verify` مستقل |
-| لوحة التحكم | SPA محلية: Dashboard / Reports / Diagnostic centre / Language / About، سمتان، RTL، 16 لغة |
-| القياس | CPU أحادي/متعدد، ذاكرة، كتابة تخزين اختيارية، وسيط وانتشار، حراس معقولية |
-| الترجمة | Fluent، 180 مفتاحاً؛ 16 لغة بتغطية 100%؛ EN/AR مراجَعة و14 مسودة بانتظار مراجعة ناطق أصلي |
-| السرد الذكي | حزمة أدلة مغلقة + schema صارم + قائمة سماح للنسب + تحقق من حكم الإصلاح + fallback حتمي |
-| التحديث | Ed25519 على البايتات قبل التحليل، قنوات، `minimum_from`، SHA-256 وطول، فشل مغلق بلا مفتاح |
-| الإضافات | توقيع Ed25519 + إصدار API + hash نقطة الدخول؛ لا تنفيذ |
+| **Local AI runtime** | Manifest schema 2 pins two real GGUF files (size + SHA-256). `ai pull` resumes, hashes and only then renames; the 3B model requires `--accept-license`. `ai serve` supervises `llama-server` on loopback with a health deadline and a log tail. |
+| **Signed updates** | Resumable download, install under `versions/<version>/`, atomic `install.json`, rollback, history, and `update sign` for the offline release step. Archive extraction refuses traversal, links, devices and oversized expansion. |
+| **Packaging** | Linux `.tar.gz`, `.deb`, `.rpm`, CycloneDX SBOM and `SHA256SUMS`, built by `scripts/package/package-linux.sh` and inspected with `dpkg-deb`/`rpm`. No installer for an unverified platform. |
+| **More platforms** | Windows and macOS providers on a shared `exec` HAL, with 18 and 15 fixture tests. `IMPLEMENTED_NOT_VERIFIED`: no hardware run, no installer. |
+| **Instrument console** | Seven hash-routed views, interactive topology map, detail drawer, gauges, light/dark, RTL, reduced motion, print layout, focus trap, honest empty states. |
+| **Brand** | One geometry, IBM Plex Mono outlines, generated SVGs/PNGs/ICO with a drift guard. See [BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md). |
+| **CI** | Linux validate, Windows/macOS compile check, package + SBOM job, dependency/licence audit, a secret scan that actually scans, and a manual signed-release workflow. |
 
-## البنية
+The console is not a dashboard of invented numbers: every element is rendered
+from the database or the API, and a missing run is shown as missing.
+
+![DeviceLab reports view](docs/assets/screenshots/reports-dark.png)
+
+## Architecture
 
 ```
-apps/cli                         واجهة الأوامر + اختبارات end-to-end
-crates/common                    الأنواع، رموز DL-E-*، JSON قانوني
-crates/hardware-abstraction      HardwareProvider + نماذج العتاد + المحاكي
-crates/diagnostic-core           تعريفات الاختبارات + 15 اختباراً مدمجاً
-crates/orchestrator              الجدولة، المهلة، الإلغاء، حارس الحرارة
-crates/benchmark-engine          CPU / ذاكرة / تخزين + حراس المعقولية
-crates/scoring-engine            صحة × تغطية × ثقة، أوزان، حدود حرجة
-crates/evidence-engine           سلسلة أدلة مرتبطة بـ SHA-256
-crates/intelligence-engine       قواعد تشخيص حتمية + توصيات AR/EN
-crates/reporting-engine          JSON / HTML / CSV / PDF / XLSX + fingerprint
-crates/database                  SQLite: 15 جدولاً، ترحيل v1→v2، audit chain
-crates/security                  منع Path Traversal، تنظيف الأسماء، إخفاء المعرفات
-crates/plugin-api                توقيع Ed25519، توافق API، تحقق من hash
-crates/i18n                      Fluent، 16 لغة، تغطية قابلة للقياس
-crates/ai-engine                 حزمة أدلة + schema + fallback حتمي
-crates/api-server                JSON API + SPA محلية (loopback)
-crates/update-engine             تحقق التوقيع قبل التحليل، قنوات، قطع أثرية
-adapters/linux                   procfs / sysfs / DMI مع اختبارات fixtures
+apps/cli                     command line, JSON output, tests
+crates/common                domain types, DL-E-* codes, canonical JSON
+crates/hardware-abstraction  HardwareProvider, models, deterministic simulator,
+                             shared exec + json HAL helpers
+crates/diagnostic-core       test definitions + 15 built-in tests
+crates/orchestrator          waves, timeout, cancellation, thermal guard
+crates/benchmark-engine      CPU / memory / optional storage, plausibility guards
+crates/scoring-engine        health × coverage × confidence, critical caps
+crates/evidence-engine       SHA-256 linked evidence chain
+crates/intelligence-engine   9 deterministic rules, AR/EN findings
+crates/reporting-engine      JSON / HTML / CSV / PDF / XLSX + fingerprint
+crates/database              SQLite, v1→v2 migration, audit chain
+crates/security              path traversal prevention, sanitisation, redaction
+crates/plugin-api            Ed25519, API version, entrypoint hash (no execution)
+crates/i18n                  Fluent, 16 locales, measurable coverage
+crates/ai-engine             evidence package, model manifest, supervised server
+crates/downloader            resumable, hash-pinned fetch shared by AI and updates
+crates/api-server            JSON API + embedded console (loopback)
+crates/update-engine         manifests, download, guarded install, rollback, sign
+adapters/linux               procfs / sysfs / DMI, fixtures
+adapters/windows             CIM / PowerShell through the exec HAL, fixtures
+adapters/macos               system_profiler / sysctl / ioreg, fixtures
 ```
 
-## التحقق من التقرير
+## Verification model
 
-- `fingerprint` = SHA-256 لـ **canonical JSON** لمحتوى التقرير (بدون الحقل نفسه).
-- كل دليل مُدرج في سلسلة: كل سجل يحمل hash السجل السابق.
-- `devicelab verify` يعيد حساب البصمة والسلسلة وبيانات الأدلة، ويفشل إن تغيّر أي حقل.
-- رمز QR في تقرير HTML يحمل `devicelab://verify/<id>?sha256=<fingerprint>`.
-- البصمة **سلامة (integrity) وليست هوية (authenticity)**: من يعيد كتابة التقرير
-  كاملاً يستطيع إعادة حسابها. توقيع الناشر غير منفّذ.
+- `fingerprint` is the SHA-256 of the **canonical JSON** of the report content,
+  with the fingerprint field itself excluded.
+- Every evidence record carries the previous record's hash.
+- `devicelab verify` recomputes the fingerprint, the chain and every payload
+  hash, and fails if any field changed.
+- The QR code in HTML reports carries
+  `devicelab://verify/<id>?sha256=<fingerprint>`.
+- The fingerprint is **integrity, not authenticity**: anyone who rewrites the
+  whole report can recompute it. Publisher signing of reports is not
+  implemented; update manifests are signed.
 
-## البناء والاختبار
+## Build and test
 
 ```bash
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 cargo build --release --locked -p devicelab-cli --bin devicelab
+scripts/package/package-linux.sh --out dist
 ```
 
-المتطلبات: Rust مستقر (edition 2024، `rust-version = 1.89`)، و`gcc` لبناء SQLite
-المضمّن (`rusqlite` بميزة `bundled`). أدوات اختيارية: Chromium لـ PDF العربي،
-و`smartctl` لصحة التخزين.
+Requirements: stable Rust (edition 2024, `rust-version = 1.89`) and `gcc` for
+the bundled SQLite. Optional: Chromium for shaped-script PDF and console
+screenshots; `smartctl` for storage health; `llama-server` for the AI runtime.
 
-قياسات 2026-12-07 على aarch64 Ubuntu 26.04 (PRoot): **215 اختباراً، 0 فشل**؛
-البناء النصي `target/release/devicelab` بحجم 9,984,352 بايت، PIE، stripped،
-يعتمد ديناميكياً على `libc/libm/libgcc_s`. هذه الأرقام محلية وليست وعداً بأن
-البناء يعمل على منصتك.
+The exact test count, binary hash and package sizes for the recorded build are
+in [STATUS.md](docs/STATUS.md). Those numbers describe one machine, not a
+promise about yours.
 
-## التوثيق
+## Documentation
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — الطبقات واتجاه الاعتماديات.
-- [docs/TEST-METHODOLOGY.md](docs/TEST-METHODOLOGY.md) — معايير كل اختبار.
-- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) — ما تم التحقق منه.
-- [docs/STATUS.md](docs/STATUS.md) — مصفوفة المنفَّذ/غير المنفَّذ.
-- [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md) — القيود صراحة.
-- [docs/platforms/PLATFORM_SUPPORT_MATRIX.md](docs/platforms/PLATFORM_SUPPORT_MATRIX.md) — المنصات.
-- [docs/testing/TEST_STRATEGY.md](docs/testing/TEST_STRATEGY.md) — استراتيجية الاختبار.
-- [docs/ui/UI_AUDIT.md](docs/ui/UI_AUDIT.md) — تدقيق الواجهة والتباين.
-- [docs/ai/AI_ARCHITECTURE.md](docs/ai/AI_ARCHITECTURE.md) — ضوابط السرد.
-- [docs/security/SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md) — تدقيق أمني داخلي.
-- [docs/UPDATE_SYSTEM.md](docs/UPDATE_SYSTEM.md) — نموذج التحديث والمفاتيح.
-- [docs/PACKAGING_AND_DISTRIBUTION.md](docs/PACKAGING_AND_DISTRIBUTION.md) — ما يُبنى وما لا يُبنى.
-- [CHANGELOG.md](CHANGELOG.md) — تاريخ التغييرات.
-- [SECURITY.md](SECURITY.md) — الإبلاغ عن الثغرات.
-- [CONTRIBUTING.md](CONTRIBUTING.md) — المساهمة.
-- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — سلوك المجتمع.
+- [docs/STATUS.md](docs/STATUS.md) — what is implemented, verified and open.
+- [docs/KNOWN-LIMITATIONS.md](docs/KNOWN-LIMITATIONS.md) — the gaps, stated.
+- [docs/REQUIREMENTS_TRACEABILITY.md](docs/REQUIREMENTS_TRACEABILITY.md) — requirement → status → evidence.
+- [docs/audit/FULL_REPOSITORY_AUDIT.md](docs/audit/FULL_REPOSITORY_AUDIT.md) — defects found and fixed.
+- [docs/RESEARCH_AND_DEPENDENCY_DECISIONS.md](docs/RESEARCH_AND_DEPENDENCY_DECISIONS.md) — why these dependencies.
+- [docs/PACKAGING.md](docs/PACKAGING.md) — artifacts, signing, workflow.
+- [docs/UPDATE_SYSTEM.md](docs/UPDATE_SYSTEM.md) — trust model and commands.
+- [docs/ai/AI_ARCHITECTURE.md](docs/ai/AI_ARCHITECTURE.md) — the explanation layer.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — layers and dependency direction.
+- [docs/TEST-METHODOLOGY.md](docs/TEST-METHODOLOGY.md) — each test's criterion.
+- [docs/platforms/PLATFORM_SUPPORT_MATRIX.md](docs/platforms/PLATFORM_SUPPORT_MATRIX.md) — platform claims.
+- [docs/ui/UI_AUDIT.md](docs/ui/UI_AUDIT.md) — console review and screenshots.
+- [docs/security/SECURITY_AUDIT.md](docs/security/SECURITY_AUDIT.md) — internal security review.
+- [docs/release/FINAL_IMPLEMENTATION_REPORT.md](docs/release/FINAL_IMPLEMENTATION_REPORT.md) — release verdict.
+- [README.ar.md](README.ar.md) — النسخة العربية.
+- [CHANGELOG.md](CHANGELOG.md) · [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
 
-## الترخيص
+## License
 
-Apache-2.0 — انظر [LICENSE](LICENSE) و[NOTICE](NOTICE). الاسم والشعار محميان
-وفق [TRADEMARKS.md](TRADEMARKS.md). © ZeidexSoft — https://zeidexsoft.com
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). The name and logo are
+protected under [TRADEMARKS.md](TRADEMARKS.md). © ZeidexSoft —
+https://zeidexsoft.com

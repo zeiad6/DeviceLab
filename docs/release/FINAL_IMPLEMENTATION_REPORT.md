@@ -1,0 +1,120 @@
+# Final implementation report — DeviceLab 0.3.0
+
+Date: 2026-12-08
+Author: ZeidexSoft (https://zeidexsoft.com)
+Branch: `feat/0.3-instrument-console`
+Scope: the 0.2.0 tree through the 0.3.0 work in this repository.
+
+**Verdict: `APPROVED WITH DOCUMENTED LIMITATIONS`.**
+
+This is a working Linux product with a tested diagnostic engine, an evidence
+chain, five report formats, an original console, a local model runtime, a
+resumable signed-update path, real Linux packages and CI files that describe the
+gates. It is not a claim that Windows, macOS or mobile are supported, and it is
+not a published signed release: no production update key is pinned.
+
+## What was asked, what was delivered
+
+| Area | Delivered | Status |
+|---|---|---|
+| Real defect fixes, not a review | 13 findings fixed in [../audit/FULL_REPOSITORY_AUDIT.md](../audit/FULL_REPOSITORY_AUDIT.md), each with a test or an executed command | `IMPLEMENTED_AND_TESTED` |
+| Multi-platform hardware inspection | Linux adapter run on hardware; Windows/macOS providers on a shared HAL, fixture-tested only; Android/iOS absent and said so | `PARTIAL` |
+| Original instrument console with component map | Seven hash-routed views, topology map + drawer, gauges, themes, RTL, reduced motion, print, focus trap; ten real screenshots | `IMPLEMENTED_AND_TESTED` |
+| Local AI runtime | Pinned schema-2 manifest, real 1.0 GiB pull with resume and hash check, supervised `llama-server`, evidence-gated narrative with deterministic fallback | `IMPLEMENTED_AND_TESTED` (prose quality: `IMPLEMENTED_NOT_VERIFIED`) |
+| Signed updates and rollback | `sign`, `download`, `install`, `rollback`, `history`; guards tested; release workflow signs when the secret exists; no production key | `PARTIAL` |
+| Packaging for supported platforms only | Linux `.tar.gz`, `.deb`, `.rpm`, SBOM, checksums; no Windows/macOS/AppImage artifact | `IMPLEMENTED_AND_TESTED` (AppImage skipped) |
+| CI/CD, security and release workflows | Linux validate, Windows/macOS compile check, package + SBOM, advisories/deny/secret scan, manual signed release | `IMPLEMENTED_NOT_VERIFIED` (no push) |
+| Brand, invention disclosure, README EN/AR, required docs | Assets + guidelines + drift guard; disclosure; English README and separate Arabic README; audit, traceability, research, tools and this report | `IMPLEMENTED_AND_TESTED` |
+| Seven specialist workstreams + coordinator | [../TOOLS_AND_SKILLS.md](../TOOLS_AND_SKILLS.md) names each workstream, its tools and its evidence | `IMPLEMENTED_AND_TESTED` |
+
+## Evidence
+
+Commands were run in `/root/Downloads/DeviceLab` on 2026-12-08.
+
+```
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --release --locked -p devicelab-cli --bin devicelab
+scripts/package/package-linux.sh --out dist
+```
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all -- --check` | clean |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings` | clean |
+| `cargo test --workspace --locked` | 302 passed, 0 failed, 22 binaries |
+| Release binary | `devicelab 0.3.0`, 10,574,304 bytes, SHA-256 `9c3337998b8da0f230f81b0a7da2f49cf0c6865d959c90a3e3073720440716e6` |
+| Portable tarball | 5,280,952 bytes |
+| `.deb` | 4,315,176 bytes |
+| `.rpm` | 4,318,385 bytes |
+| SBOM | 431,846 bytes |
+| Package contents | `dpkg-deb -c`, `rpm -qlp` and `tar -tzf` all show `/usr/bin/devicelab` or the staged `devicelab-0.3.0-linux-aarch64/devicelab` |
+| Checksums | `sha256sum --check SHA256SUMS` passes inside `dist/` |
+
+Real runs, not sketches:
+
+- `run --mode standard` on this aarch64 container: 5 PASS, 9 NOT_AVAILABLE,
+  1 NOT_TESTED; every unavailable source recorded its OS error. `verify`
+  returned `VERIFIED` with a matching fingerprint.
+- `run --mode extended`: 6 PASS, 9 NOT_AVAILABLE, 0 NOT_TESTED; `thermal.load`
+  ran a bounded 3 s load and peaked at 76.0 °C.
+- A real 1.0 GiB model pull resumed from 84.6 MiB, matched the pinned SHA-256,
+  and `llama-server` v8681 answered `/health` on loopback.
+- `ai compose` against that server returned `source: model` on the second
+  attempt: the first answer had ten sections and was rejected, the repair
+  prompt restated the bound, and the second answer passed validation with five
+  sections and five real test ids (20m51s of CPU inference). The deterministic
+  fallback was separately run in Arabic.
+- Signing round trip with a throwaway Ed25519 key: `update sign` → `update
+  verify` (`signature: valid`) → `update check --current 0.1.0` exit 10; the
+  key was deleted afterwards.
+- Ten console screenshots captured from a real four-run database with forced
+  reduced motion; see [../ui/UI_AUDIT.md](../ui/UI_AUDIT.md).
+
+## What is genuinely new in 0.3.0
+
+- One resumable, hash-pinned downloader shared by model weights and release
+  artifacts, so two acquisition paths cannot drift.
+- A portable updater with a guarded extractor (no traversal, links or devices;
+  entry and size caps; required `devicelab` at root), atomic `install.json`,
+  previous-version retention and rollback.
+- Windows and macOS providers on a shared `exec`/`json` HAL, with 18 and 15
+  fixture tests and honest `NOT_AVAILABLE` for sensors they do not probe.
+- An instrument console and brand system derived from one geometry, with a
+  drift guard rather than hand-maintained duplicates.
+- A model manager that downloads, verifies and supervises real GGUF weights,
+  plus a narrative validator that rejects invented ids, percentages and repair
+  verdicts, and a repair attempt for malformed JSON.
+- Linux packaging, a CycloneDX SBOM, checksums, a manifest generator and an
+  offline signing command.
+- CI jobs that fail closed: version mismatch, unsigned release, wrong AI
+  manifest shape, and a secret scan that now actually scans.
+
+## Limitations
+
+The full list is in [../KNOWN-LIMITATIONS.md](../KNOWN-LIMITATIONS.md). The
+ones that determine the verdict:
+
+1. **No production update key.** `trust.json` pins nothing, so the official
+   channel fails closed. The owner must generate a key offline and pin the
+   public half. This is `BLOCKED_WITH_REASON`.
+2. **Windows and macOS are not supported.** The providers are fixture-tested and
+   never touched real hardware; no installer is shipped. Status:
+   `IMPLEMENTED_NOT_VERIFIED`.
+3. **CI workflows are unobserved.** No push credential was available; the local
+   equivalents ran, but GitHub Actions did not.
+4. **No independent security review, fuzzing, reproducible-build check or
+   third-party hardware validation.** The security document is an internal
+   source review.
+5. **Model prose quality is not measured.** The validator enforces grounding and
+   shape, not writing quality.
+
+## Verdict
+
+`APPROVED WITH DOCUMENTED LIMITATIONS`.
+
+The release is truthful about its platform boundary and its unsigned update
+channel. It ships code and evidence, not a promise. It should not be described
+as a Windows, macOS or mobile product, as a signed public release, or as
+independently reviewed.

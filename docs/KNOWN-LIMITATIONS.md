@@ -1,26 +1,30 @@
 # Known limitations
 
 This file is part of the deliverable, not an afterthought. Every item is a
-known gap in `0.2.0`.
+known gap in `0.3.0`. Items that closed in this release say so; nothing is
+listed as fixed unless a command or test in this repository exercised it.
 
 ## Scope of this release
 
-1. **Linux only, and only through the interfaces listed in
-   [COMPATIBILITY.md](COMPATIBILITY.md).** No Windows, macOS, iOS or native
-   Android adapter exists. `Platform::Windows`, `MacOs`, `Ios` and
-   `BootEnvironment` are vocabulary values, not support.
+1. **Linux is the supported platform, and only through the interfaces listed in
+   [COMPATIBILITY.md](COMPATIBILITY.md).** The Linux adapter was run on one
+   aarch64 container. Windows and macOS providers now exist and pass fixture
+   tests, but have never run on real hardware; Android and iOS have no adapter.
 2. **The console is a local HTML dashboard served by axum, not a desktop app.**
-   Tauri/Slint was considered and deferred; the UI is one inline HTML file and
+   Tauri/Slint was considered and deferred; the UI is one embedded HTML file and
    requires a browser.
 3. **No bootable USB image.** No Debian Live build, no kernel packaging, no
    Secure Boot handling.
 4. **No mobile apps** and no Host Inspector.
-5. **No installers or packaged artifacts.** Only an uncompressed release binary
-   was built. No `.deb`, `.rpm`, AppImage, Flatpak, Snap, `.msi`, `.dmg`, APK,
-   ISO or container image.
+5. **No Windows or macOS installer, and no AppImage here.** Linux `.tar.gz`,
+   `.deb`, `.rpm`, SBOM and checksums were built and inspected. `appimagetool`
+   was absent, so the AppImage path is skipped with a reason; no `.msi`, `.dmg`,
+   APK, ISO or container image exists.
 6. **No binary release has been published or signed.** The source repository is
-   public, but there is no GitHub Release, no release key and no pinned
-   production update key.
+   public, but there is no GitHub Release, no production release key and no
+   pinned production update key. The release workflow can produce and sign a
+   candidate, but that run is unobserved here and publication is a human
+   decision.
 
 ## Diagnostics
 
@@ -43,8 +47,8 @@ known gap in `0.2.0`.
     `storage.health` calls `smartctl --json` (read-only, 1.5 s bound) when the
     binary exists and `/dev/<disk>` is accessible. In the PRoot-based Android
     environment used for validation, the device node is denied, so SMART stays
-    `NOT_AVAILABLE` with the underlying reason recorded. Windows/macOS SMART
-    requires their own adapters.
+    `NOT_AVAILABLE` with the underlying reason recorded. Windows/macOS SMART is
+    not probed and reports `NOT_AVAILABLE`.
 12. **No battery discharge test.** Health is computed from reported capacities
     only; a worn battery can still report optimistic counters.
 13. **Thermal response is a smoke test, not a curve.** `thermal.load` samples for
@@ -63,145 +67,183 @@ known gap in `0.2.0`.
 20. **RAM module details are merged.** `/proc/meminfo` gives a total, not
     per-slot modules; the adapter reports one synthetic module.
 
+## Platforms
+
+21. **Windows and macOS adapters are fixture-tested only.**
+    `adapters/windows` (18 tests) and `adapters/macos` (15 tests) parse fixed
+    CIM/PowerShell and system_profiler/sysctl/pmset/ioreg output. No Windows or
+    macOS machine produced a report, and no installer is shipped.
+22. **The Windows adapter does not probe ECC, memory errors or HDR.** Those are
+    `NOT_AVAILABLE` with an explicit note; HDR is `false` because it is not
+    probed, not because it was measured absent.
+23. **The macOS adapter does not probe thermal load, CPU frequency, ECC or HDR.**
+    Battery capacities are converted from mAh to mWh using the reported
+    millivolts; if voltage is absent the adapter reports `NOT_AVAILABLE`.
+24. **The Linux adapter under Termux/PRoot reports `Platform::Linux` and class
+    `Phone`.** It does not use Android APIs, and sandbox denials are frequent.
+25. **No x86_64 build was produced on this host.** The source is portable and CI
+    builds the target, but the recorded runs are aarch64.
+26. **Cross-compilation was not verified.** `cargo check --target
+    x86_64-pc-windows-msvc` fails in the `ring` build on this host; Windows and
+    macOS compile checks live in CI and are unobserved.
+27. **No native Android or iOS implementation.** Android runs only through the
+    Linux adapter and PRoot; iOS has no code.
+
 ## Reports
 
-21. **PDF and XLSX are real but shaped-script PDF depends on Chromium.** The
+28. **PDF and XLSX are real but shaped-script PDF depends on Chromium.** The
     native `printpdf` path is English-oriented; Arabic and other shaped scripts
     are correct only through headless Chromium. If Chromium or an
     Arabic-capable font is absent, the writer falls back and records the reason
     instead of silently claiming shaped output.
-22. **No charts in reports.** Tables and KPIs only.
-23. **QR code encodes a local verification URI**, not a cloud lookup. No online
+29. **No charts in reports.** Tables and KPIs only.
+30. **QR code encodes a local verification URI**, not a cloud lookup. No online
     verification service exists.
-24. **Fingerprint is integrity, not authenticity.** Anyone who rewrites the whole
-    report can recompute it. Publisher signing is not implemented.
-25. **Report language** is bilingual Arabic/English in HTML; CSV headers are
+31. **Fingerprint is integrity, not authenticity.** Anyone who rewrites the whole
+    report can recompute it. Publisher signing of reports is not implemented;
+    update manifests are.
+32. **Report language** is bilingual Arabic/English in HTML; CSV headers are
     English-only and JSON keeps Arabic/English text fields. PDF language
     coverage depends on the chosen path and installed fonts.
-26. **XLSX has no formulas, pivot tables or styling beyond headers and widths.**
+33. **XLSX has no formulas, pivot tables or styling beyond headers and widths.**
     It is a data workbook, not an interactive analysis template.
 
 ## Console
 
-27. **No authentication and loopback only.** The console is read-only, but any
+34. **No authentication and loopback only.** The console is read-only, but any
     local process can read it while it runs. It must not be exposed on a LAN.
-    The loopback check lives in the CLI `serve` guard, not in
-    `api_server::serve`.
-28. **CSP allows `'unsafe-inline'`.** The UI is one inline HTML file; a nonce or
+    The loopback check lives in the CLI `serve` guard.
+35. **CSP allows `'unsafe-inline'`.** The UI is one inline HTML file; a nonce or
     external bundle would remove the exemption.
-29. **Report files are served inline from the same origin.** A hand-crafted HTML
+36. **Report files are served inline from the same origin.** A hand-crafted HTML
     file placed in the reports directory could run inline script under the CSP.
     The directory is operator-controlled; serving as `attachment` or from a
     separate origin would remove the risk.
-30. **One viewport was verified.** Captures are 1440×940. The 1080 px and 860 px
+37. **One viewport was verified.** Captures are 1440×940. The 1080 px and 860 px
     breakpoints were not captured, and no mobile browser was tested.
-31. **No screen-reader session, automated axe/Lighthouse run or user study.**
+38. **No screen-reader session, automated axe/Lighthouse run or user study.**
     Contrast was computed from tokens; ARIA was reviewed by hand.
-32. **The console is a 910-line inline HTML file.** This keeps the binary
+39. **The console is one embedded HTML file.** This keeps the binary
     self-contained at the cost of file-level modularity and a bundler step.
+
+## Local AI
+
+40. **No inference runtime is bundled and no weights are committed.**
+    `llama-server` is operator-supplied; `ai pull` downloads the pinned GGUF
+    files. The model licence is the operator's responsibility, and the 3B model
+    requires `--accept-license` because it is not Apache-2.0.
+41. **CPU inference is slow.** A 2,238-token prompt plus ~135 generated tokens
+    took about two minutes on the validation host; a full compose run can take
+    over ten minutes. `--timeout` defaults to 900 s and can be raised.
+42. **Model prose quality is not benchmarked.** The validator checks structure,
+    ids, percentages and the repair verdict; it does not measure writing
+    quality, factual depth or style. No BLEU, human rating or model comparison
+    exists.
+43. **The optional AI path can send the evidence package to any configured
+    endpoint.** The default is localhost; `--no-model` avoids all egress. There
+    is no endpoint allow-list, and a malicious model can still return poor prose
+    (the validator only prevents invented facts, ids, percentages and verdicts).
+44. **No automatic model update and no GPU offload management.** Those belong to
+    the operator's llama.cpp build.
+45. **A model-authored narrative is not guaranteed.** If two attempts fail
+    validation, the deterministic fallback is used and the warnings explain why;
+    the CLI exit code stays 0 because a usable narrative exists.
 
 ## Localisation
 
-33. **All 16 locales have full key coverage, but only English and Arabic are
+46. **All 16 locales have full key coverage, but only English and Arabic are
     reviewed.** The other 14 carry 180/180 keys with `Draft` status: translated,
     not signed off by a native speaker. `devicelab l10n check` reports coverage
     and the Language view shows the draft tag, so completeness is never
     presented as review.
-34. **Locale negotiation covers `zh-Hant` → `zh-TW` only.** No general fallback
+47. **Locale negotiation covers `zh-Hant` → `zh-TW` only.** No general fallback
     chain beyond base-language resolution is implemented.
-35. **Fluent messages take no arguments.** This avoided placeholder/RTL bugs but
+48. **Fluent messages take no arguments.** This avoided placeholder/RTL bugs but
     limits grammatical number and gender handling.
 
 ## Persistence
 
-36. **The database is not encrypted.** It relies on OS file permissions.
+49. **The database is not encrypted.** It relies on OS file permissions.
     SQLCipher or an encrypted container is not integrated.
-37. **`users`, `benchmark_records`, `reference_profiles` and
+50. **`users`, `benchmark_records`, `reference_profiles` and
     `device_components` are created but not populated** by the current engine.
     `bench` writes JSON, not database rows.
-38. **One migration only.** Schema v1 → v2 is implemented and tested; no v3
+51. **One migration only.** Schema v1 → v2 is implemented and tested; no v3
     exists.
-39. **Anonymous comparison data separation is schema-level only.** No export or
+52. **Anonymous comparison data separation is schema-level only.** No export or
     anonymisation pipeline exists.
 
 ## Security and updates
 
-40. **Plugins are verified but not executed.** No IPC process boundary, no
+53. **Plugins are verified but not executed.** No IPC process boundary, no
     sandbox. The CLI only checks a manifest, API version, entrypoint hash and
     Ed25519 signature.
-41. **The update trust root has no pinned key.** `trust.json` contains
-    `public_key: null`, so the official channel fails closed with exit 2. A
-    production key must be generated offline and pinned by the owner before any
-    update can verify.
-42. **No downloader or installer.** `update` verifies and selects; it does not
-    fetch, stage, install or roll back. No signed expiry or monotonic counter
-    exists, so an old signed manifest can hide a newer release (but cannot force
-    a downgrade).
-43. **No SBOM artifact, no fuzzing targets, no independent security audit.** The
-    security document is an internal source review, not a pen test.
-44. **One unmaintained dependency is accepted.** `chrono` is unmaintained as a
+54. **The update trust root has no pinned production key.** `trust.json`
+    contains `public_key: null`, so the official channel fails closed with exit
+    2. A production key must be generated offline and pinned by the owner before
+    any update can verify.
+55. **No signed expiry or monotonic counter exists in update manifests.** An old
+    signed manifest can hide a newer release (but cannot force a downgrade).
+56. **`install` owns only a portable root.** A `.deb`/`.rpm` installation stays
+    with `apt`/`dnf`; the updater never replaces package-manager files.
+57. **No delta updates and no hosted update service.** Self-hosted signed
+    manifests are supported; a service is out of scope.
+58. **No fuzzing targets, no independent security audit.** The security document
+    is an internal source review, not a pen test. A CycloneDX SBOM is now
+    produced by the packaging script.
+59. **One unmaintained dependency is accepted.** `chrono` is unmaintained as a
     whole (RUSTSEC-2026-0543), has no maintained release and no known
-    vulnerability. It stays in 0.2.0 because replacing it changes the serialized
+    vulnerability. It stays in 0.3.0 because replacing it changes the serialized
     timestamp format; the advisory is the single explicit entry in `deny.toml`
-    `ignore`, and migration to `jiff`/`time` is tracked in `SECURITY_AUDIT.md`
-    (F13). `cargo-audit` and `cargo-deny` themselves now run in CI, so the rest
-    of the tree is checked there.
-45. **Serial redaction happens when writing the database**, not when the Linux
+    and `.cargo/audit.toml`, and migration to `jiff`/`time` is tracked in
+    `SECURITY_AUDIT.md` (F13).
+60. **Serial redaction happens when writing the database**, not when the Linux
     adapter reads DMI. A caller that prints `SystemInfo` directly can expose the
     raw serial; the CLI does not.
-46. **Evidence and audit chains detect silent edits, not a full rewrite.** An
+61. **Evidence and audit chains detect silent edits, not a full rewrite.** An
     attacker with write access can recompute a consistent chain.
-47. **The optional AI path can send the evidence package to any configured
-    endpoint.** The default is localhost; `--no-model` avoids all egress. There
-    is no endpoint allow-list, and a malicious model can still return poor prose
-    (the validator only prevents invented facts, ids, percentages and verdicts).
-48. **No model weights are bundled.** Operators supply their own; model licences
-    are their responsibility.
+62. **Download and install guards are tested, not penetration-tested.**
+    Traversal, links, devices, expansion limits and hash mismatches have tests;
+    no adversarial review of the extractor exists.
+63. **The archive writer and reader are the same codebase.** A bug in both could
+    pass the round trip; the reader tests use hand-built hostile archives as
+    well as self-produced ones.
 
 ## Measurement validity
 
-49. **Thresholds are uncalibrated.** 80% battery health, 85/95 °C thermal and the
+64. **Thresholds are uncalibrated.** 80% battery health, 85/95 °C thermal and the
     grade bands are engineering defaults. No reference-hardware study has been
     performed.
-50. **No repeatability study.** The simulator is deterministic; real hardware
+65. **No repeatability study.** The simulator is deterministic; real hardware
     repeatability has not been measured.
-51. **No false-positive/false-negative measurement.** The specification targets
+66. **No false-positive/false-negative measurement.** The specification targets
     (99% identity accuracy, 95% seeded-fault detection, <1% false FAIL) have not
     been measured.
-52. **Confidence values are assigned per test, not statistically derived.**
-53. **CPU frequency is a point-in-time policy sample.** It records current
+67. **Confidence values are assigned per test, not statistically derived.**
+68. **CPU frequency is a point-in-time policy sample.** It records current
     clocks, governor, driver and any policy cap; it does not prove sustained
     throttling.
-54. **ECC counters exist only where EDAC does.** Absence is reported as
+69. **ECC counters exist only where EDAC does.** Absence is reported as
     `NOT_AVAILABLE`, never as "0 errors".
-55. **SMART field coverage is partial.** NVMe wear/media errors and ATA
+70. **SMART field coverage is partial.** NVMe wear/media errors and ATA
     attributes 5/9/194 are mapped; vendor-specific attributes and NVMe error-log
     entries are not interpreted.
 
 ## Performance
 
-56. **No performance budget test in CI.** Startup time, memory footprint and
+71. **No performance budget test in CI.** Startup time, memory footprint and
     report generation time are not asserted.
-57. **Parallelism is bounded but untuned** for low-power devices.
-58. **Reproducible builds are not verified.** Two clean builds were not compared;
+72. **Parallelism is bounded but untuned** for low-power devices.
+73. **Reproducible builds are not verified.** Two clean builds were not compared;
     the binary hash is an identifier, not a reproducibility proof. The toolchain
     file pins the channel, not a dated version.
 
-## Platform claims
-
-59. **The Linux adapter under Termux/PRoot reports `Platform::Linux` and class
-    `Phone`.** It does not use Android APIs, and sandbox denials are frequent.
-60. **No x86_64 build was produced on this host.** The source is portable and CI
-    builds both Linux architectures, but only aarch64 was exercised here.
-61. **Windows/macOS report and console code is portable but untested there.**
-    "Compiles" is not "supported".
-
 ## Project process
 
-62. **CI runs on GitHub, but the secret scan is not yet meaningful.** On
-    2026-12-08, CI, Security, AI and Docs passed on commit `89ae75d`.
-    TruffleHog still logs `BASE == HEAD` and scans nothing, so a green
-    secret-scan job does not yet prove a scan happened (SECURITY_AUDIT F9).
-63. **No third-party review, no user testing, no field deployment.**
-64. **The release workflow builds unsigned artifacts only.** Attaching them to a
-    release is a separate human decision.
+74. **CI was not observed running on GitHub.** The workflow files now run a
+    secret scan on pull request diffs and pushed trees, but no push credential
+    was available here, so every Actions result is `IMPLEMENTED_NOT_VERIFIED`.
+75. **No third-party review, no user testing, no field deployment.**
+76. **The release workflow builds and signs candidate artifacts; attaching them
+    to a release is a separate human decision.** No production key exists, so the
+    signing job fails closed until `RELEASE_SIGNING_KEY` is configured.

@@ -2,22 +2,23 @@
 
 ## Honest summary
 
-Only the Linux adapter is implemented in `0.2.0`. Windows, macOS, Android,
-iOS/iPadOS and console adapters are **not implemented**. The engine and report
-format are platform-neutral, but no claim is made that they read hardware on
-those platforms yet.
+Linux is the supported platform in 0.3.0 and was exercised on one aarch64
+container. Windows and macOS providers exist and pass fixture tests; they have
+never run on real hardware and are labelled `IMPLEMENTED_NOT_VERIFIED`. Android,
+iOS/iPadOS and the boot environment are **not implemented**.
+
+"Compiles" and "fixture-tested" are not "supported".
 
 ## Platforms
 
 | Platform | Adapter | State |
 |---|---|---|
-| Linux (x86_64, aarch64) | `adapters/linux` | Implemented; procfs/sysfs/DMI |
-| Linux in a boot environment | reuses Linux adapter | Planned; not built |
-| Windows 10/11 | — | Not implemented |
-| macOS Intel / Apple Silicon | — | Not implemented |
-| Android | — | Not implemented (planned mobile app) |
+| Linux (x86_64, aarch64) | `adapters/linux` | Implemented and run here (aarch64); procfs/sysfs/DMI |
+| Windows 10/11 | `adapters/windows` | Implemented; fixed CIM/PowerShell probes; fixture-tested only |
+| macOS Intel / Apple Silicon | `adapters/macos` | Implemented; system_profiler/sysctl/pmset/ioreg; fixture-tested only |
+| Linux in a boot environment | reuses Linux adapter | Not built |
+| Android native | — | Not implemented |
 | iOS / iPadOS | — | Not implemented |
-| PlayStation / Xbox / Switch | — | Not implemented |
 
 ## Linux data sources
 
@@ -35,38 +36,67 @@ those platforms yet.
 | Network | `/sys/class/net/*` | `NOT_AVAILABLE` |
 | Audio | `/proc/asound/cards` | `NOT_AVAILABLE` |
 
-Not exposed through these interfaces and therefore reported as unknown:
+## Windows data sources
 
-- GPU VRAM size.
-- Display refresh rate and HDR capability.
-- SMART / NVMe wear counters, power-on hours, unsafe shutdowns (requires
-  privileged ioctl or `smartctl`).
-- RAM module speed, slot and channel count.
-- Battery manufacture date and design voltage on some firmware.
-- MAC addresses (deliberately not collected).
+The adapter runs fixed scripts through the shared `exec` HAL:
+`powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command
+<script>`, with JSON produced by `ConvertTo-Json -Compress`. It never builds a
+shell string from report data, applies a timeout and caps output at 4 MiB.
+
+| Data | Source | If missing |
+|---|---|---|
+| Identity | `Win32_ComputerSystem`, `Win32_BIOS`, `Win32_OperatingSystem` | identity unknown |
+| CPU | `Win32_Processor` | `NOT_AVAILABLE` |
+| Memory | `Win32_PhysicalMemory`, `Win32_OperatingSystem` | total only or `NOT_AVAILABLE` |
+| Storage | `Win32_DiskDrive`, `MSFT_PhysicalDisk` | `NOT_AVAILABLE` |
+| Battery | `Win32_Battery` (design/full charge) | `NOT_AVAILABLE`; a desktop reports none |
+| GPU | `Win32_VideoController` | `NOT_AVAILABLE` |
+| Thermal | `MSAcpi_ThermalZoneTemperature` (tenths-Kelvin) | `NOT_AVAILABLE` |
+| Memory errors / ECC | not probed | `NOT_AVAILABLE` with an explicit note |
+| HDR | not probed | `false` |
+
+UInt64 values may arrive as JSON strings; the parser accepts both.
+
+## macOS data sources
+
+| Data | Source | If missing |
+|---|---|---|
+| Identity | `system_profiler SPHardwareDataType`, `sw_vers` | identity unknown |
+| CPU | `sysctl` (`machdep.cpu.brand_string`, `hw.*`) | `NOT_AVAILABLE` |
+| Memory | `sysctl hw.memsize` | `NOT_AVAILABLE` |
+| Storage | `system_profiler SPStorageDataType` | `NOT_AVAILABLE` |
+| Battery | `ioreg` AppleSmartBattery, capacities converted mAh→mWh at reported mV | `NOT_AVAILABLE` on a desktop |
+| GPU | `system_profiler SPDisplaysDataType` | `NOT_AVAILABLE` |
+| Thermal / frequency | not probed | `NOT_AVAILABLE` with an explicit note |
+| ECC / memory errors | not probed | `NOT_AVAILABLE` |
+| HDR | not probed | `false` |
+
+The battery conversion is deliberate: capacity in mAh is not comparable across
+voltages, so the reported millivolt value is used to produce mWh. If the
+voltage is absent, the adapter reports `NOT_AVAILABLE` rather than inventing it.
 
 ## Verified environments
 
 | Environment | What was run | Result |
 |---|---|---|
-| Linux aarch64 development host (Termux/Ubuntu PRoot container) | `cargo test --workspace`; `devicelab detect`; `run --mode standard`; `verify` | Tests pass. CPU (aarch64, ARM MIDR part names), memory and storage parsed from procfs/sysfs. `power_supply`, `asound`, DRM and `net` returned `Permission denied (os error 13)` inside PRoot and were reported as `DL-E-DATA-001` / `NOT_AVAILABLE`, never as passes. Report verified with matching fingerprints. |
-
-A platform is only listed as supported after a real run on that platform has
-been recorded. Building successfully is not a hardware compatibility claim.
+| Linux aarch64 development host (Termux/Ubuntu PRoot) | `cargo test --workspace --locked`; `detect`; `run --mode standard`; `verify`; package build | Tests pass. CPU, memory and storage parsed. `power_supply`, `asound`, DRM and `net` returned `Permission denied (os error 13)` and were reported as `NOT_AVAILABLE`, never passes. |
+| Windows 10/11 | fixture tests only | 18 tests; no real run |
+| macOS | fixture tests only | 15 tests; no real run |
 
 ### PRoot / container limitation
 
 `/sys/class/power_supply`, `/sys/class/drm`, `/sys/class/net` and
-`/proc/asound/cards` are not readable from this development container even
-though the adapter opens them read-only. DeviceLab reports the read failure as
-`DL-E-DATA-001` with the OS error text and marks the component `NOT_AVAILABLE`;
-it does not infer a fault in the device. A native Linux boot (or the planned
-rescue environment) is required to exercise those sensors.
+`/proc/asound/cards` are not readable from this development container. DeviceLab
+reports the read failure as `DL-E-DATA-001` with the OS error and marks the
+component `NOT_AVAILABLE`; it does not infer a fault.
 
 ## Requirements
 
-- Rust stable with edition 2024 support.
+- Rust stable with edition 2024 support; `rust-version = 1.89`.
 - `gcc`/`cc` for the bundled SQLite build (`rusqlite` feature `bundled`).
 - Linux: read access to procfs/sysfs. No root is required for the built-in
-  read-only tests; SMART and some sensors would require elevation and are not
-  implemented.
+  read-only tests; SMART needs a readable device node and is optional.
+- Windows: PowerShell available (default on supported releases).
+- macOS: the listed system tools are part of the OS.
+- Local AI: an operator-supplied `llama-server` binary and a verified GGUF.
+- Shaped-script PDF and console captures: Chromium (optional).

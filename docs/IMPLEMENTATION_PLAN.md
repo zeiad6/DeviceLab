@@ -1,6 +1,10 @@
-# Implementation plan
+# Implementation plan (0.2.0 record)
 
-This document replaces the phase-1 plan with the state of release `0.2.0`. It
+> **Superseded for status.** This document records the 0.2.0 plan. For the
+> 0.3.0 state see [STATUS.md](STATUS.md) and
+> [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md).
+
+This document replaced the phase-1 plan with the state of release `0.2.0`. It
 maps every deliverable to code, tests and evidence, and lists what remains
 open. Nothing here is marked done because a document says so; each row names a
 crate and a test count or a command that was actually run.

@@ -1,20 +1,23 @@
-# Status — 0.2.0
-
-Legend: **Done** = implemented and covered by automated tests.
-**Partial** = implemented with a documented limitation. **Not started** = no
-code.
+# Status — 0.3.0
 
 Verified on 2026-12-08 on aarch64 Ubuntu 26.04 (PRoot on Android), Rust 1.99.1,
-Node 22.22.1, Chromium headless available.
+Chromium headless available. Only Linux was run on hardware. Windows/macOS are
+`IMPLEMENTED_NOT_VERIFIED`; Android/iOS/boot environment are `NOT_IMPLEMENTED`.
+No GitHub push credentials were available, so every statement about GitHub
+Actions is about the workflow files, not an observed run.
+
+Legend: **Done** = implemented and covered by tests that ran here.
+**Partial** = implemented with a documented limitation. **Not started** = no
+code.
 
 ## Engine
 
 | Component | State | Notes |
 |---|---|---|
-| Rust workspace, lints, toolchain | Done | 18 members, edition 2024, `unsafe_code = forbid`, committed `Cargo.lock` |
+| Rust workspace, lints, toolchain | Done | 21 members, edition 2024, `unsafe_code = forbid`, committed `Cargo.lock`, version `0.3.0` |
 | Domain types and status vocabulary | Done | six statuses, evidence, confidence |
 | Error taxonomy `DL-E-*` | Done | 13 codes with cause, mitigation, severity, retryability |
-| Hardware Abstraction Layer | Done | trait + models + deterministic simulator (4 profiles) |
+| Hardware Abstraction Layer | Done | trait + models + deterministic simulator (4 profiles), shared `exec` and `json` HAL |
 | Diagnostic test framework | Done | planning, modes, platform filter, durations |
 | Built-in tests | Done | 15 tests, including `cpu.frequency`, `memory.errors` and the bounded exclusive `thermal.load` |
 | Orchestrator | Done | parallel waves, timeout, cancellation, thermal guard |
@@ -25,47 +28,53 @@ Node 22.22.1, Chromium headless available.
 | Reporting engine | Done | JSON, HTML (RTL+QR), CSV, native PDF, Chromium PDF preference for shaped scripts, XLSX with five sheets |
 | Report fingerprint | Done | canonical-JSON SHA-256, `verify` command |
 | Localisation | Done | Fluent engine, 180 keys, 16 locales at 100% key coverage; EN/AR reviewed, 14 Draft pending native review |
-| Evidence-grounded AI | Partial | closed evidence package, schema, allow-lists, one repair, deterministic fallback; no model weights bundled and no model calls in CI |
-| SQLite database | Partial | 15 tables, v1→v2 migration, run/assessment/report/audit; `users`, `benchmark_records`, `reference_profiles` and `device_components` remain unpopulated by the engine |
-| Security primitives | Done | safe join (lexical + canonical), sanitisation, redaction, audit chain |
+| Evidence-grounded AI | Partial | closed evidence package, schema validation, model-id repair, deterministic fallback; manifest pins two real GGUF files; no weights bundled |
+| Model acquisition and serving | Done | `ai pull` resumes and verifies; `ai serve` supervises `llama-server` with health deadline and kill-on-drop; 3B licence gate |
+| SQLite database | Partial | 15 tables, v1→v2 migration, run/assessment/report/audit; `users`, `benchmark_records`, `reference_profiles` and `device_components` remain unpopulated |
+| Security primitives | Done | safe join, sanitisation, redaction, audit chain |
 | Plugin verification | Partial | manifests + Ed25519 + API version + entrypoint hash; no execution or sandbox |
-| Update verification | Partial | signature-before-parse, channels, `minimum_from`, artifact SHA-256+length, fail-closed trust root; **no downloader, installer or pinned production key** |
+| Update verification | Done | signature-before-parse, channels, `minimum_from`, artifact SHA-256+length, fail-closed trust root |
+| Update download/install | Done | resumable hash-pinned download, guarded extraction, `versions/<version>/`, atomic `install.json`, rollback and history; no production key pinned |
 | Linux adapter | Partial | real procfs/sysfs/DMI, cpufreq, EDAC, optional `smartctl --json`, bounded thermal; no VRAM, refresh rate or NVMe error-log decoding |
-| Console | Done | eight JSON endpoints + embedded SPA, dark/light, RTL, 16-locale selector, loopback only; no authentication |
+| Windows adapter | Implemented, not verified | fixed CIM/PowerShell probes through `exec`; 18 fixture tests; never run on Windows |
+| macOS adapter | Implemented, not verified | system_profiler/sysctl/pmset/ioreg through `exec`; 15 fixture tests; never run on macOS |
+| Console | Done | seven hash-routed views, eight JSON endpoints, topology map/drawer, themes, RTL, reduced motion, print; loopback only, no authentication |
 | CLI | Done | detect/run/report/verify/definitions/runs/plugins/bench/l10n/ai/update/serve |
+| Packaging | Done | `.tar.gz`, `.deb`, `.rpm`, CycloneDX SBOM, `SHA256SUMS`; contents inspected; AppImage skipped because the tool is absent |
+| Release signing | Done locally | `update sign` and a throwaway-key end-to-end run; production key `BLOCKED_WITH_REASON` |
+| CI workflows | Implemented, not verified | Linux validate, Windows/macOS check, package+SBOM, advisories/deny/secret scan, manual signed release; no push was made |
 
 ## Not started
 
-- Windows, macOS, Android and iOS adapters; any mobile app.
+- Android and iOS adapters and apps.
 - Bootable USB environment.
 - Desktop-native shell (Tauri/Slint); the shipped UI is the axum-served console.
-- Installers (`.deb`, `.msi`, `.dmg`, APK, ISO), static musl build, container image.
-- Release signing, pinned production update key, SBOM artifact.
+- Windows/macOS/AppImage installers; static musl build; container image.
 - Plugin execution sandbox.
 - Fuzzing targets.
 - Reference benchmark database content and pre-purchase verification providers.
 
 ## Test evidence
 
-- GitHub Actions on 2026-12-08: **CI, Security, AI and Docs all pass** on
-  commit `89ae75d` (`cargo-deny` advisories/bans/licences/sources, `cargo-audit`
-  with no vulnerability, Windows and macOS compile checks, docs link check).
-  The secret-scan job is green but skipped its scan; see SECURITY_AUDIT F9.
-- `cargo test --workspace`: **215 passed, 0 failed**, across 19 test binaries;
-  doc-tests 0.
-- `cargo clippy --workspace --all-targets -- -D warnings`: clean.
 - `cargo fmt --all -- --check`: clean.
-- Release build: `target/release/devicelab`, version `devicelab 0.2.0`,
-  9,984,352 bytes, aarch64 PIE, stripped, dynamic `libc`/`libm`/`libgcc_s`.
-  Local SHA-256 `66205275d93562adfae8a79e138fde77de9dac54419bddcd5267153b37c4a3f0`
-  — an identifier for one local build, not a published checksum.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean.
+- `cargo test --workspace --locked`: **302 passed, 0 failed** across
+  22 test binaries; 21 doc-test targets ran 0 tests.
+- Release build: `target/release/devicelab`, version `devicelab 0.3.0`,
+  10,574,304 bytes, SHA-256 `9c3337998b8da0f230f81b0a7da2f49cf0c6865d959c90a3e3073720440716e6` — an identifier for one local
+  build, not a published checksum.
+- Packages: see [PACKAGING.md](PACKAGING.md) for exact sizes and hashes.
 - Release-mode end-to-end: `run --simulate healthy-laptop` produced JSON, HTML,
-  PDF (4 pages), XLSX and CSV plus a 118,784-byte database; `verify` returned
-  `VERIFIED` with a matching fingerprint and a 14-record evidence chain.
+  PDF, XLSX and CSV plus a database; `verify` returned `VERIFIED`.
 - Update demo with a throwaway OpenSSL Ed25519 key: `verify` valid; `check`
   returned 10 (update available), 0 (up to date) and 11 (blocked by
-  `minimum_from`); a matching artifact returned 0; a same-length tamper returned
-  3 with a hash mismatch; a build without a pinned key returned 2.
+  `minimum_from`); a same-length tamper returned 3; a build without a pinned
+  key returned 2. The key was deleted.
+- AI: a real 1.0 GiB pull resumed from 84.6 MiB and matched its SHA-256;
+  `llama-server` v8681 answered `/health`; `ai compose` returned `source:
+  model` after one repaired rejection (five sections, real test ids) and the
+  Arabic fallback also ran. Records are in
+  [ai/AI_ARCHITECTURE.md](ai/AI_ARCHITECTURE.md).
 - Console screenshots: ten real captures from a four-run database, generated
   with forced reduced motion; see [ui/UI_AUDIT.md](ui/UI_AUDIT.md).
 
@@ -76,9 +85,8 @@ component scoring, low-coverage provisional grading, chain tampering, rules,
 fingerprint tampering, CSV/HTML escaping, PDF/XLSX production, SQLite migrations
 and cascades, plugin signature tampering, path traversal, update signature and
 artifact tampering, AI schema violations and fallback, i18n coverage, benchmark
-guards, API path confinement and Linux fixture parsing (ARM MIDR names,
-big.LITTLE clusters, cpufreq fixtures, EDAC sums, sentinel thermal values,
-smartctl NVMe/ATA JSON).
+guards, API path confinement, Linux fixture parsing, and Windows/macOS fixture
+parsing.
 
 ## Recorded hardware runs
 
@@ -86,25 +94,26 @@ smartctl NVMe/ATA JSON).
 |---|---|---|---|
 | 2026-12-07 | Linux aarch64, Termux/Ubuntu PRoot container | `detect` | CPU parsed as `aarch64` with the ARM MIDR name; memory 11.6 GB; storage enumerated. `power_supply`, `asound`, DRM and `net` were denied by PRoot (`os error 13`) and reported as `DL-E-DATA-001`, not as passes. |
 | 2026-12-07 | same | `run --mode standard` + `verify` | 4 PASS, 8 NOT_AVAILABLE, 0 FAIL, coverage 33.3%, confidence 0.33. The overall 100.0 describes only the four executed tests and is labelled provisional. JSON/HTML/CSV sealed; verification returned `VERIFIED`. |
-| 2026-12-07 | same, after Linux depth | `run --mode standard` | 5 PASS, 9 NOT_AVAILABLE, 1 NOT_TESTED, coverage 33.3%, confidence 0.32. `cpu.frequency` returned real per-core clocks (governor `walt`, driver `qcom-cpufreq-hw`, cores 3–7 policy-capped) and passed without treating the cap as a fault. `memory.errors` and `storage.health` stayed NOT_AVAILABLE because PRoot denies EDAC and `/sys/block`; both recorded the reason. |
-| 2026-12-07 | same | `run --mode extended` | 6 PASS, 9 NOT_AVAILABLE, 0 NOT_TESTED, coverage 40.0%, confidence 0.38, wall time 7.4 s. `thermal.load` ran a 3 s load on 3 threads, peaked at 76.0 °C on `socd`, rose 0 °C within the window, and passed. A `bcl_warn` sensor returning −273 °C was ignored as an uncalibrated sentinel. |
+| 2026-12-07 | same, after Linux depth | `run --mode standard` | 5 PASS, 9 NOT_AVAILABLE, 1 NOT_TESTED, coverage 33.3%, confidence 0.32. `cpu.frequency` returned real per-core clocks and passed without treating a policy cap as a fault. `memory.errors` and `storage.health` stayed NOT_AVAILABLE because PRoot denies EDAC and `/sys/block`; both recorded the reason. |
+| 2026-12-07 | same | `run --mode extended` | 6 PASS, 9 NOT_AVAILABLE, 0 NOT_TESTED, coverage 40.0%, confidence 0.38, wall time 7.4 s. `thermal.load` ran a 3 s load on 3 threads, peaked at 76.0 °C on `socd`, and passed. A `bcl_warn` sensor returning −273 °C was ignored as an uncalibrated sentinel. |
 
 This is one containerised device, not a validation study. No multi-device
 validation matrix exists. SMART, EDAC and real block-device access remain
 unverified on this host because PRoot denies them; the parsers are covered by
-fixtures, which is not the same as hardware validation.
+fixtures, which is not hardware validation.
 
-## Release criteria (not met yet)
+## Release criteria
 
-The specification's acceptance criteria are not fully met. Open items include:
+Met for a Linux release: tests, lints, packages inspected, signed-update
+mechanics exercised, docs traceable.
 
-- validation on reference hardware beyond this one container;
-- Windows/macOS/Android/iOS adapters and any mobile or bootable deliverable;
-- a pinned production update key, signed releases and a published artifact;
-- a secret-scan run that actually scans a commit range (the current job skips
-  when `BASE == HEAD`); `cargo-deny` and `cargo-audit` are observed and pass;
+Open, and stated as open:
+
+- a pinned production update key and a published, signed artifact;
+- Windows/macOS hardware validation and installers;
+- Android/iOS apps and a bootable image;
+- a secret-scan run observed on GitHub (the workflow now scans PR diffs and
+  pushed trees, but no push was possible here);
 - measured accuracy targets (identity, seeded-fault detection, false-FAIL rate);
 - an independent security review;
-- SBOM, fuzzing and reproducible-build verification.
-
-These are stated as open, not as done.
+- fuzzing and reproducible-build verification.

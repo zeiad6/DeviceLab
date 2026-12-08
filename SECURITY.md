@@ -13,7 +13,7 @@ and a local SQLite database where you ask it to.
 - A report may still contain identifying hardware strings; review it before
   sharing.
 
-## Controls implemented in 0.2.0
+## Controls implemented in 0.3.0
 
 | Control | Implementation |
 |---|---|
@@ -22,6 +22,10 @@ and a local SQLite database where you ask it to.
 | Personal data reduction | `redact_serial`, `redact_mac`; CLI redacts before DB insert |
 | Input validation | strict parsers return `None`/error instead of guessing |
 | Privilege | built-in tests are read-only and require no root |
+| Download integrity | `.part` resume, pinned length and SHA-256, delete on mismatch; HTTPS required except loopback fixtures |
+| Archive extraction | no absolute paths, `..`, links or devices; entry/expanded-size caps; required `devicelab` at root |
+| Update authenticity | detached Ed25519 signature verified over the exact manifest bytes before parsing; channel and `minimum_from` floors; fails closed without a pinned key |
+| Model licence gate | non-Apache weights require an explicit `--accept-license` |
 | Evidence integrity | SHA-256 per payload + hash chain |
 | Report integrity | SHA-256 fingerprint over canonical JSON + `verify` |
 | Audit trail | hash-chained `audit_logs` |

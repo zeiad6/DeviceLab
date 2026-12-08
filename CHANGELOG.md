@@ -7,6 +7,62 @@ All notable changes to DeviceLab. The format follows
 The source is published at https://github.com/zeiad6/DeviceLab. No binary release
 has been created or signed; versions below describe repository states.
 
+## [0.3.0] — 2026-12-08
+
+### Added
+
+- **Local AI runtime** (`crates/ai-engine`, `crates/downloader`): manifest
+  schema 2 with two real pinned GGUF files (size + SHA-256), `ai pull` with
+  `.part` resume and full-file hash, a licence gate for the non-Apache 3B
+  model, and `ai serve` supervising `llama-server` on loopback with a health
+  deadline, a log tail on failure, and kill-on-drop.
+- **Portable updater** (`crates/update-engine`): `update download|install|
+  rollback|history` and `update sign`. Downloads resume and are hash-pinned;
+  install extracts under `versions/<version>/` with traversal/link/device/
+  expansion guards and writes `install.json` atomically; the previous version
+  stays for an explicit rollback.
+- **Linux packaging**: `scripts/package/package-linux.sh` builds `.tar.gz`,
+  `.deb`, `.rpm`, a CycloneDX SBOM and `SHA256SUMS`;
+  `make-release-manifest.py` hashes the artifacts that will be published; the
+  release workflow signs and verifies the manifest with `RELEASE_SIGNING_KEY`.
+- **Windows and macOS providers** (`adapters/windows`, `adapters/macos`) on a
+  shared `exec`/`json` HAL, with 18 and 15 fixture tests. Labelled
+  `IMPLEMENTED_NOT_VERIFIED`: no hardware run, no installer.
+- **Instrument console**: seven hash-routed views, interactive topology map,
+  detail drawer, gauges, light/dark, RTL, reduced motion, print layout, focus
+  trap, honest empty states; embedded with `include_str!` under a strict CSP.
+- **Brand kit**: `assets/branding/` generated from one geometry with IBM Plex
+  Mono outlines, a drift guard, and `docs/BRAND_GUIDELINES.md`.
+- **CI/CD**: Windows/macOS compile check, Linux package + SBOM job, a secret
+  scan that scans pull request diffs and pushed trees, and a manual signed
+  release workflow that fails without the signing secret.
+
+### Changed
+
+- `ai compose` accepts `--timeout` (default 900 s) because CPU inference of a
+  2,238-token prompt takes minutes; transport errors include their cause chain.
+- The narrative prompt asks for exactly five sections, eight at most, and the
+  model is told to use `[]` rather than guess an id. Malformed JSON now gets a
+  repair attempt instead of being treated as a dead endpoint.
+- Workspace version is `0.3.0`; README is English-first with `README.ar.md`.
+
+### Fixed
+
+- `ai.yml` asserted the length of the whole JSON object instead of its `models`
+  array; it now checks schema 2, at least two models and a pinned SHA-256.
+- `cargo audit` did not see the `RUSTSEC-2026-0543` exception that lived only in
+  `deny.toml`; `.cargo/audit.toml` now carries the same single ignore.
+- The release workflow could label a binary with a version different from the
+  requested input; it now refuses.
+- New CLI code failed `clippy -D warnings` (too many arguments, manual checked
+  division); both are fixed.
+
+### Not done
+
+- No production release key is pinned; the official channel fails closed.
+- No Windows/macOS hardware validation, no installer for either.
+- No Android/iOS app, bootable image, plugin sandbox or fuzzing target.
+
 ## [0.2.0] — 2026-12-07
 
 ### Added

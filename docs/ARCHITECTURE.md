@@ -9,7 +9,7 @@ Orchestrator ── Diagnostic Core ── Scoring / Intelligence / Reporting
       │                                  │
       └──────── Hardware Abstraction ────┘
                        │
-              Platform adapters (Linux today)
+              Platform adapters (Linux, Windows, macOS)
 ```
 
 Dependency direction is one-way. `common` depends on nothing local. The
@@ -32,6 +32,13 @@ together; no engine crate imports the CLI.
 | `devicelab-security` | path traversal prevention, filename sanitisation, redaction | business logic |
 | `devicelab-plugin-api` | manifest format, Ed25519 signing/verification, API compatibility | execution sandbox (not built) |
 | `devicelab-adapter-linux` | procfs/sysfs/DMI parsing and `HardwareProvider` impl | tests, reporting |
+| `devicelab-downloader` | resumable, hash-pinned HTTP fetch shared by models and releases | update policy, model policy |
+| `devicelab-ai-engine` | evidence package, narrative contract, model manifest, supervised `llama-server` | hardware, scoring |
+| `devicelab-api-server` | loopback JSON API and the embedded console | hardware internals |
+| `devicelab-update-engine` | signed manifests, download, guarded install, rollback, signing | hardware, rendering |
+| `devicelab-adapter-windows` | fixed PowerShell/CIM probes through the `exec` HAL | tests, reporting |
+| `devicelab-adapter-macos` | system_profiler/sysctl/pmset/ioreg parsing through the `exec` HAL | tests, reporting |
+| `devicelab-i18n` | Fluent catalogues and locale negotiation | hardware, rendering internals |
 | `devicelab-cli` | command parsing, wiring, file output, DB writes | hardware internals |
 
 ## Key decisions
@@ -71,6 +78,18 @@ together; no engine crate imports the CLI.
     parses only documented fields, and never executes a helper for a fixture
     root. If the helper is absent or the device node is denied, the reason is
     reported instead of inventing health data.
+12. **One downloader, one verification policy.** Model weights and release
+    artifacts both use `devicelab-downloader`: `.part` resume, full-file
+    SHA-256, rename only on a match, delete on a mismatch. Two paths would
+    drift; one path has one set of tests.
+13. **The updater never replaces a package-manager install.** `install` owns a
+    portable root with `versions/<version>/` and an atomic `install.json`; a
+    `.deb`/`.rpm` installation stays with `apt`/`dnf`. The previous version is
+    kept until an explicit rollback.
+14. **The model server is a child process, not an embedded runtime.** No FFI,
+    no `unsafe`, and an operator can upgrade `llama-server` without rebuilding
+    DeviceLab. The supervisor owns the child, waits for `/health`, and kills it
+    on drop.
 
 ## Data flow of one run
 
@@ -85,9 +104,10 @@ together; no engine crate imports the CLI.
 6. Optional SQLite persistence stores the device, run, results, measurements,
    evidence, assessment and report metadata in one transaction.
 
-## Future adapters
+## Adapter status
 
-Adapters for Windows, macOS, Android and iOS implement the same
-`HardwareProvider` trait. They may return `HalError::unsupported` for sources
-they cannot access; the engine already renders that as `NOT_AVAILABLE`. The
-boot environment reuses the Linux adapter with a read-only root.
+`adapters/windows` and `adapters/macos` implement the same `HardwareProvider`
+trait and return `HalError::unsupported` for sources they do not probe; the
+engine renders that as `NOT_AVAILABLE`. They are fixture-tested only. Android,
+iOS and the boot environment remain future work; the boot environment would
+reuse the Linux adapter with a read-only root.

@@ -1,10 +1,10 @@
 # Invention disclosure / defensive publication
 
-Date: 2026-12-07
+Date: 2026-12-08
 Author: ZeidexSoft (https://zeidexsoft.com)
 Licence: Apache-2.0 (see `LICENSE`)
 
-This document records mechanisms implemented in DeviceLab `0.2.0` so that they
+This document records mechanisms implemented in DeviceLab `0.3.0` so that they
 are publicly dated. It is a defensive publication, not a patent application.
 No patent search was performed, and no claim is made that any element is
 globally novel. Several elements are individually known; the disclosure is
@@ -129,6 +129,30 @@ A benchmark harness counts completed iterations rather than derived values, and
 rejects results above 1e12 Mops/s or 1e10 MFLOP/s as measurement errors. This
 was added after a real bug produced 4.6e20 Mops/s. The guard is simple, but it
 is the reason the bug could not ship silently.
+
+## 7. Resumable hash-pinned acquisition with a guarded portable install
+
+**Problem.** A resumable download can append bytes from a different or
+tampered response; an installer can turn an archive into a path-traversal,
+link or decompression-bomb primitive; a half-written pointer can leave a
+machine with no active version.
+
+**Mechanism.** One downloader serves model weights and release artifacts. It
+writes `<file>.part`, resumes with a range request, hashes the complete file,
+and renames it into place only when both the pinned byte length and SHA-256
+match; a mismatch deletes the file rather than leaving corrupt bytes. The
+installer hashes the archive against the signed manifest entry again before
+touching the install root, then extracts with explicit guards: no absolute
+paths, no `..`, no links or device nodes, at most 4,096 entries and 512 MiB of
+expanded output, and a required `devicelab` file at the root. It writes
+`versions/<version>/` and rewrites `install.json` atomically; the previous
+version is kept for an explicit rollback, and a failed history write restores
+the in-memory state.
+
+**Why combined.** Each guard is individually known. The disclosure is the
+combination of a single acquisition policy shared by two artifact classes, a
+second hash check at install time, the archive-shape allow-list, and an atomic
+active-version pointer that keeps the previous version usable.
 
 ## Statement
 

@@ -1,7 +1,12 @@
-# Packaging and distribution
+# Packaging and distribution (0.2.0 record)
 
-This document describes how DeviceLab is built today, what an artifact contains,
-and what is deliberately not produced. No binary has been published.
+> **Superseded.** This document records the 0.2.0 build, which shipped no
+> package. For 0.3.0 see [PACKAGING.md](PACKAGING.md): `.tar.gz`, `.deb`,
+> `.rpm`, SBOM and checksums are built and inspected, and no artifact has been
+> published or signed.
+
+This document describes how DeviceLab was built for 0.2.0, what an artifact
+contains, and what is deliberately not produced. No binary has been published.
 
 ## Build
 

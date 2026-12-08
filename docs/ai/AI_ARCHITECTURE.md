@@ -20,12 +20,13 @@ report (sealed JSON)
    └─ compose(client, config, package, locale)
           │  system prompt + evidence JSON
           ├─ attempt 1 ──► Narrative::validate ──► accept
-          │                    │ violations
+          │                    │ violations or unparseable JSON
           │                    ▼
-          ├─ repair prompt (violations listed) ──► attempt 2 ──► validate
-          │                                              │ violations/error
-          ▼                                              ▼
-      fallback + warnings                    fallback + warnings
+          ├─ repair prompt (violations or parse error, raw text appended)
+          │                    └──► attempt 2 ──► validate ──► accept
+          │                                        │ violations/error
+          ▼                                        ▼
+      fallback + warnings                  fallback + warnings
 ```
 
 `Composition` records the source (`model` or `deterministic_fallback`), the
@@ -43,7 +44,9 @@ The evidence package is a strict projection of the report, not the whole file:
 - findings with id, rule id, severity, component and bilingual titles;
 - outcomes with test id, component, status and measured value;
 - evidence gaps (what could not be measured and why);
-- `recommend_repair`, decided by the deterministic rules.
+- `recommend_repair`, decided by the deterministic rules;
+- a `citation_ids` block with the exact finding and test ids the model may
+  cite, so it does not have to extract UUIDs from prose-like structures.
 
 Serial numbers are already redacted in stored reports. Evidence payloads are
 hashed and are not needed for prose.
@@ -54,12 +57,15 @@ The system prompt tells the model, in order:
 
 1. Use only the evidence JSON; never invent a device, test, measurement,
    finding or percentage.
-2. Cite finding ids and test ids exactly as they appear.
+2. Cite finding ids and test ids exactly as they appear in `citation_ids`; use
+   `[]` rather than guess an id.
 3. Copy `recommend_repair`; do not decide it.
 4. Percentages must be numbers present in the evidence.
 5. A test that did not run is not a pass.
 6. Write in the requested locale; Arabic must be Modern Standard Arabic.
-7. Return one JSON object and nothing else.
+7. Write exactly five sections, eight at most; keep the object under 900 words
+   and each body under 90.
+8. Return one JSON object and nothing else.
 
 The expected shape is `Narrative { schema, locale, headline, summary, sections,
 limitations, recommend_repair }`, with `sections[].finding_ids` and
@@ -110,16 +116,39 @@ prose with the locale tag recorded, rather than pretending to translate.
 
 - OpenAI-compatible `POST /v1/chat/completions`; the default endpoint is
   `http://127.0.0.1:8080` (llama.cpp `llama-server` shape).
-- `temperature` 0.1, `max_tokens` 1,400, timeout 120 s, optional bearer token.
+- `temperature` 0.1, `max_tokens` 1,400, optional bearer token. `ai compose
+  --timeout` defaults to 900 s because CPU inference of a 2,238-token evidence
+  prompt takes minutes; the old 120 s default reported a healthy server as a
+  transport failure.
+- Transport errors include the cause chain; reqwest's own message for a timeout
+  is only "error sending request".
 - No streaming, no tool calls, no conversation memory, one request per attempt.
-- `crates/ai-engine/models/manifest.json` lists three GGUF models with
-  parameter count, quantization, context size, licence, languages and a
-  **null** SHA-256 until an operator pins one.
-- Weights are never bundled or downloaded by DeviceLab. `devicelab ai models`
-  lists entries, `ai pin` prints the size and hash of a file the operator
-  obtained, `ai verify` compares a file with a pinned entry.
-- `gemma-2-2b-it` is listed with its own licence and is never downloaded
-  automatically.
+
+### Model manifest and lifecycle
+
+`crates/ai-engine/models/manifest.json` is schema 2 and pins two real files:
+
+| Id | Params | Licence | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `qwen2.5-1.5b-instruct-q4_k_m` | 1.5B | Apache-2.0 | 1,117,320,736 | `6a1a2eb6…9407e` |
+| `qwen2.5-3b-instruct-q4_k_m` | 3B | Qwen Research License | 2,104,932,768 | `626b4a66…c62d` |
+
+- `devicelab ai models` lists entries; `ai pin` prints the size and hash of an
+  operator-supplied file; `ai verify` compares a file with its entry.
+- `devicelab ai pull` downloads through `devicelab-downloader`: `.part` resume
+  with a range request, full-file SHA-256, rename only on a match, delete on a
+  mismatch. The 3B entry is refused without `--accept-license` because its
+  licence is not Apache-2.0.
+- `devicelab ai serve` starts the operator's own `llama-server` on loopback,
+  waits for `/health`, writes stdout and stderr to one log, reports the log tail
+  when startup fails, and kills the child on drop.
+- No inference runtime and no weights are bundled. The operator supplies the
+  `llama-server` binary; this is why there is no `unsafe` FFI layer.
+
+A real pull was verified on 2026-12-08: the 1.0 GiB default model resumed from
+an 84.6 MiB `.part`, matched its pinned SHA-256 and landed in
+`/tmp/opencode/models`. A real `llama-server` (v8681) answered `/health` with
+`{"status":"ok"}`.
 
 ## Privacy
 
@@ -156,22 +185,41 @@ prose with the locale tag recorded, rather than pretending to translate.
 
 ## Tests
 
-`crates/ai-engine` has 16 tests: package projection, allowed percentages,
-finding/test id sets, validator acceptance and each rejection class, fallback in
-English and Arabic, manifest parsing and hash verification, and an HTTP client
-test against a local mock server (no public network). The offline path was run
-end to end:
+`crates/ai-engine` covers package projection, allowed percentages, finding/test
+id sets, validator acceptance and each rejection class, fallback in English and
+Arabic, malformed JSON followed by a successful repair, manifest parsing and
+hash verification, model directory rules and an HTTP client test against a local
+mock server (no public network).
+
+### Recorded runs
+
+Both runs used report `f8a59d71-0853-47d6-8808-8d5fc9f044de.json` (simulated
+healthy laptop, 14 of 17 planned tests with a verdict) on 2026-12-08.
 
 ```
 devicelab ai compose report.json --no-model --locale ar
+→ source: deterministic_fallback, 1 attempt, Arabic five-section narrative
 ```
 
-produced a complete Arabic narrative from the deterministic composer.
+```
+devicelab ai compose report.json --locale en \
+    --endpoint http://127.0.0.1:8099 \
+    --model qwen2.5-1.5b-instruct-q4_k_m --timeout 1800
+→ source: model, 2 attempts, qwen2.5-1.5b-instruct-q4_k_m.gguf
+→ attempt 1 rejected: sections: at most 8 sections are allowed
+→ attempt 2: 5 sections, five cited test ids, recommend_repair false
+```
+
+The retry proves the repair loop on real model output instead of a mock: the
+first answer produced ten sections, the repair prompt restated the bound, and
+the second answer passed validation. The prose was terse and repeated the
+package's confidence values; this is recorded as a quality limitation, not
+presented as a writing sample. CPU inference took 20m51s for this report.
 
 ## Not shipped
 
-- No bundled inference runtime or model weights.
-- No automatic download or update of models.
+- No bundled inference runtime or model weights; `ai pull` is explicit.
+- No automatic model update, and no model-quality benchmark.
 - No quality benchmark for generated prose (BLEU, human rating, factual
   review). The validator checks structure and grounding, not writing quality.
 - No multi-model comparison or consensus.
