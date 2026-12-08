@@ -43,11 +43,11 @@ scripts/package/package-linux.sh --out dist
 |---|---|
 | `cargo fmt --all -- --check` | clean |
 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | clean |
-| `cargo test --workspace --locked` | 309 passed, 0 failed, 22 binaries |
-| Release binary | `devicelab 0.3.0`, 10,574,304 bytes, SHA-256 `45d9e710c58720b02655f0b6f03dce75000a7a1752ae0f95167963817da77949` |
-| Portable tarball | 5,287,187 bytes |
-| `.deb` | 4,323,742 bytes |
-| `.rpm` | 4,322,609 bytes |
+| `cargo test --workspace --locked` | 311 passed, 0 failed, 22 binaries |
+| Release binary | `devicelab 0.3.0`, 10,639,840 bytes, SHA-256 `5e9bcb95f814961df3d855238d84fa008c6732abf9b86769d1eebf17de6f3c7c` |
+| Portable tarball | 5,287,747 bytes |
+| `.deb` | 4,324,286 bytes |
+| `.rpm` | 4,323,769 bytes |
 | SBOM | 431,902 bytes |
 | Package contents | `dpkg-deb -c`, `rpm -qlp` and `tar -tzf` all show `/usr/bin/devicelab` or the staged `devicelab-0.3.0-linux-aarch64/devicelab` |
 | Checksums | `sha256sum --check SHA256SUMS` passes inside `dist/` |
@@ -79,6 +79,14 @@ Real runs, not sketches:
   its title and did not set the DOM marker, while the console still rendered
   under the strict `script-src 'self'` policy. The packaged binary served the
   same header.
+- Secret scan: `trufflehog git` 3.100.1 over the full 18-commit history scanned
+  695 chunks / 2,045,145 bytes with 0 verified and 0 unverified secrets (exit
+  0). The upstream action's scheduled path was reproduced failing with
+  `expected argument for flag '--since-commit'`; the workflow now calls the
+  pinned image directly.
+- Loopback guard: the packaged binary exited 2 with `the console binds to
+  loopback only` for `--bind 0.0.0.0:7792`; `api_server::serve` enforces the
+  same rule without the CLI, and a test covers `0.0.0.0` and `[::]`.
 
 ## What is genuinely new in 0.3.0
 
@@ -98,7 +106,8 @@ Real runs, not sketches:
   offline key generation plus signing, where the seed is written once at mode
   `0600` and never printed.
 - CI jobs that fail closed: version mismatch, unsigned release, wrong AI
-  manifest shape, and a secret scan that now actually scans.
+  manifest shape, and a secret scan pinned to `trufflehog:3.100.1` that scans
+  pull-request diffs and the full history.
 
 ## Limitations
 
@@ -111,8 +120,9 @@ ones that determine the verdict:
 2. **Windows and macOS are not supported.** The providers are fixture-tested and
    never touched real hardware; no installer is shipped. Status:
    `IMPLEMENTED_NOT_VERIFIED`.
-3. **CI workflows are unobserved.** No push credential was available; the local
-   equivalents ran, but GitHub Actions did not.
+3. **The 0.3.0 branch is unobserved on Actions.** The workflows ran green on
+   `main` for the 0.2.0-era commits, but this branch was not pushed; the local
+   equivalents ran. The secret scan's local full-history run is recorded below.
 4. **No independent security review, fuzzing, reproducible-build check or
    third-party hardware validation.** The security document is an internal
    source review.

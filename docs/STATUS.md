@@ -3,8 +3,10 @@
 Verified on 2026-12-08 on aarch64 Ubuntu 26.04 (PRoot on Android), Rust 1.99.1,
 Chromium headless available. Only Linux was run on hardware. Windows/macOS are
 `IMPLEMENTED_NOT_VERIFIED`; Android/iOS/boot environment are `NOT_IMPLEMENTED`.
-No GitHub push credentials were available, so every statement about GitHub
-Actions is about the workflow files, not an observed run.
+The `feat/0.3-instrument-console` branch has not been pushed, so statements
+about Actions cover the workflow files, not a run of this branch. The workflows
+did run on `main` for the 0.2.0-era commits (CI, Security and AI green on
+`89ae75d`); those runs predate the 0.3.0 feature commits.
 
 Legend: **Done** = implemented and covered by tests that ran here.
 **Partial** = implemented with a documented limitation. **Not started** = no
@@ -58,10 +60,10 @@ code.
 
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean.
-- `cargo test --workspace --locked`: **309 passed, 0 failed** across
+- `cargo test --workspace --locked`: **311 passed, 0 failed** across
   22 test binaries; 21 doc-test targets ran 0 tests.
 - Release build: `target/release/devicelab`, version `devicelab 0.3.0`,
-  10,574,304 bytes, SHA-256 `45d9e710c58720b02655f0b6f03dce75000a7a1752ae0f95167963817da77949` — an identifier for one local
+  10,639,840 bytes, SHA-256 `5e9bcb95f814961df3d855238d84fa008c6732abf9b86769d1eebf17de6f3c7c` — an identifier for one local
   build, not a published checksum.
 - Packages: see [PACKAGING.md](PACKAGING.md) for exact sizes and hashes.
 - Release-mode end-to-end: `run --simulate healthy-laptop` produced JSON, HTML,
@@ -87,6 +89,16 @@ code.
   DOM marker, while the console itself still rendered (`Inspection overview`
   present) under `script-src 'self'; style-src 'self'`. The packaged binary was
   checked the same way.
+- Secret scan: `trufflehog git` 3.100.1 over the full 18-commit history scanned
+  695 chunks / 2,045,145 bytes and found 0 verified and 0 unverified secrets
+  (exit 0); a `HEAD~1..HEAD` diff scan scanned 8 chunks / 3,791 bytes. The
+  upstream action's scheduled path was reproduced failing with `expected
+  argument for flag '--since-commit'`, which is why the workflow now calls the
+  pinned image directly.
+- Loopback: the packaged binary refused `--bind 0.0.0.0:7792` with exit 2 and
+  `the console binds to loopback only`, while `127.0.0.1` served the console and
+  the sandboxed report header. `api_server::serve` refuses on its own, so the
+  library, not only the CLI, enforces this.
 
 The suite covers: error codes, status honesty, HAL simulator profiles, every
 built-in test's PASS/WARNING/FAIL/NOT_AVAILABLE path, planning, orchestration,
@@ -122,8 +134,8 @@ Open, and stated as open:
 - a pinned production update key and a published, signed artifact;
 - Windows/macOS hardware validation and installers;
 - Android/iOS apps and a bootable image;
-- a secret-scan run observed on GitHub (the workflow now scans PR diffs and
-  pushed trees, but no push was possible here);
+- a secret-scan run of the new job observed on GitHub (it scans PR diffs and
+  the full history; the local equivalent ran, but this branch was not pushed);
 - measured accuracy targets (identity, seeded-fault detection, false-FAIL rate);
 - an independent security review;
 - fuzzing and reproducible-build verification.
