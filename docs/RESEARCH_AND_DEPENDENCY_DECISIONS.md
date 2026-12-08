@@ -19,9 +19,11 @@ second toolchain, a webview dependency, a larger attack surface and a second
 update channel. The existing axum server already provides the API the console
 needs, and the strict CSP is easier to keep when the UI is one reviewed file.
 
-**Cost.** The console is a 910-line inline HTML file and CSP needs
-`'unsafe-inline'` for its single style block. This is recorded as a limitation,
-not hidden.
+**Cost.** The console is three embedded files (`index.html`, `app.css`,
+`app.js`) rather than one, so changing an asset means rebuilding the binary.
+In exchange the CSP carries no inline exemption and needs none; stored report
+HTML, which is data rather than shipped code, is served under a separate
+`sandbox` policy.
 
 **Revisit when.** The UI needs offline assets large enough that embedding
 becomes unwieldy, or a signed desktop shell becomes a product requirement.

@@ -76,10 +76,10 @@ Severity reflects impact in the intended local, single-operator deployment.
 
 | # | Finding | Severity | Status |
 |---|---|---|---|
-| F1 | CSP allows `'unsafe-inline'` for scripts and styles because the UI is one inline HTML file. | Low | Accepted for now; a nonce or external bundle would remove it |
+| F1 | The console was one inline HTML file, so the CSP needed `'unsafe-inline'` for scripts and styles. | Low | **Closed in 0.3.0.** `index.html` loads external `/app.css` and `/app.js`; the policy is `script-src 'self'; style-src 'self'` with no inline exemption, asserted by `security_headers_are_present`. |
 | F2 | Loopback enforcement lives in the CLI `serve` guard, not in `api_server::serve` itself. A library caller could bind `0.0.0.0`. | Low | Documented; a library-level check is on the backlog |
 | F3 | The console has no authentication. | Informational | By design for a read-only loopback tool; must not be exposed |
-| F4 | A report HTML file served with `Content-Disposition: inline` shares the console origin. A malicious file placed in the reports directory could run inline script under the CSP. | Low | The reports directory is operator-controlled; CSP limits exfiltration to same-origin read-only APIs. Serving reports with `attachment` or a separate origin would remove it |
+| F4 | A report HTML file served with `Content-Disposition: inline` shares the console origin, so a malicious file in the reports directory could script it. | Low | **Closed in 0.3.0.** Stored HTML is served under `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` with `img-src`/`font-src` limited to `data:`. A test asserts the header, and a headless Chromium run confirmed that a `<script>` inside a report does not execute. |
 | F5 | Database and reports are not encrypted at rest. | Medium | Accepted; rely on OS permissions or full-disk encryption. No SQLCipher integration |
 | F6 | Report fingerprints detect edits but not forgery: anyone who rewrites the whole report can recompute them. | Medium | Accepted; publisher signing is a separate, unimplemented feature. The update verifier does not sign reports |
 | F7 | The AI path can send the evidence package to any configured endpoint. | Medium | Operator-controlled and documented; default is localhost; `--no-model` avoids all egress. No allow-list of endpoints |

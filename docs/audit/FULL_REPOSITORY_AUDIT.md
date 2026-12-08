@@ -56,7 +56,7 @@ Severity: **High** = product claim would be false or a trust boundary weak;
 | B3 | Medium | No validation on reference hardware beyond one aarch64 PRoot container. | Remains open; the recorded runs are in `STATUS.md`. |
 | B4 | Medium | No fuzzing targets for report JSON, SMART JSON, DMI strings or manifests. | **NOT_IMPLEMENTED**, listed as a limitation. |
 | B5 | Medium | `chrono` is unmaintained (RUSTSEC-2026-0543), no maintained release, no known vulnerability. | Accepted with a single documented ignore; migration would change the serialized timestamp format. |
-| B6 | Medium | The console has no authentication and is loopback-only; CSP still needs `'unsafe-inline'` for the single-file UI. | Documented; exposure beyond loopback is refused by the CLI guard. |
+| B6 | Medium | The console has no authentication and is loopback-only. | Documented; exposure beyond loopback is refused by the CLI guard. The CSP needs no inline exemption (assets are external), and stored report HTML is served under a `sandbox` policy. |
 | B7 | Medium | Only one viewport (1440×940) has real screenshots; no screen-reader session or automated axe run. | Documented in `KNOWN-LIMITATIONS.md`. |
 | B8 | Low | No reproducible-build comparison, no performance budget test. | Documented. |
 

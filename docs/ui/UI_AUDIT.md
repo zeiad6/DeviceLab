@@ -117,6 +117,9 @@ ever lightened, re-measure it.
   moves to a horizontal strip rather than becoming a drawer.
 - The console is read-only and has no authentication, so it binds to loopback
   only. Exposing it on a LAN would require an auth layer that does not exist.
-- The UI is one 910-line HTML file with inline CSS and JS. This keeps the
-  binary self-contained and eliminates a build step, at the cost of file-level
-  modularity. A future split needs a bundler and a reason.
+- The console is three embedded files (`index.html`, `app.css`, `app.js`)
+  spliced in with `include_str!`. That keeps the binary self-contained and
+  avoids a bundler, at the cost of file-level modularity and a rebuild whenever
+  an asset changes. Because the CSS and JS are external files, the CSP needs no
+  `'unsafe-inline'` exemption for them; stored report HTML is served under a
+  separate `sandbox` policy.

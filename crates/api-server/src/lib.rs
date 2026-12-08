@@ -14,7 +14,7 @@ use std::time::Instant;
 use axum::body::Body;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path as UrlPath, Query, State};
-use axum::http::{HeaderValue, Request, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -41,6 +41,18 @@ const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; \
      style-src 'self'; img-src 'self' data:; connect-src 'self'; \
      font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; \
      frame-ancestors 'none'";
+
+/// Policy for stored report HTML, which is less trusted than the console.
+///
+/// A report is a file on disk: an operator, another tool, or a bug in the
+/// writer could place hand-crafted HTML in the reports directory. The
+/// `sandbox` directive gives it an opaque origin and blocks script, forms and
+/// navigation, so such a file can be read but not run against the console's
+/// origin. Inline style stays allowed because the writer embeds its own
+/// stylesheet; images and fonts are limited to `data:` for the same reason.
+const REPORT_CONTENT_SECURITY_POLICY: &str = "sandbox; default-src 'none'; \
+     style-src 'unsafe-inline'; img-src data:; font-src data:; \
+     base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
@@ -220,10 +232,9 @@ pub async fn serve(state: ApiState, address: std::net::SocketAddr) -> Result<(),
 async fn security_headers(request: Request<Body>, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(CONTENT_SECURITY_POLICY),
-    );
+    headers
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(HeaderValue::from_static(CONTENT_SECURITY_POLICY));
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -536,24 +547,25 @@ async fn report_file(
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("report");
-    Ok((
-        StatusCode::OK,
-        [
-            (
-                header::CONTENT_TYPE,
-                HeaderValue::from_str(content_type)
-                    .unwrap_or(HeaderValue::from_static("application/octet-stream")),
-            ),
-            (
-                header::CONTENT_DISPOSITION,
-                HeaderValue::from_str(&format!("inline; filename=\"{name}\""))
-                    .unwrap_or(HeaderValue::from_static("inline")),
-            ),
-            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
-        ],
-        bytes,
-    )
-        .into_response())
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_str(content_type)
+            .unwrap_or(HeaderValue::from_static("application/octet-stream")),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("inline; filename=\"{name}\""))
+            .unwrap_or(HeaderValue::from_static("inline")),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if format == "html" {
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(REPORT_CONTENT_SECURITY_POLICY),
+        );
+    }
+    Ok((StatusCode::OK, headers, bytes).into_response())
 }
 
 async fn definitions() -> Json<serde_json::Value> {
@@ -805,16 +817,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn report_html_is_served_under_a_sandbox_policy() {
+        let (state, dir, run_id) = seeded_state();
+        let file = dir.path().join("report.html");
+        std::fs::write(
+            &file,
+            b"<!doctype html><style>body{color:#111}</style><script>document.title='pwned'</script>",
+        )
+        .unwrap();
+        let report_id = Uuid::new_v4();
+        state
+            .lock()
+            .unwrap()
+            .save_report(&ReportRecord {
+                id: report_id,
+                run_id,
+                format: "html".to_owned(),
+                path: Some(file.display().to_string()),
+                sha256: "0".repeat(64),
+                fingerprint: "0".repeat(64),
+            })
+            .unwrap();
+
+        let response = router(state)
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/reports/{report_id}/html"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let policy = response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        assert!(policy.starts_with("sandbox;"), "{policy}");
+        assert!(
+            !policy.contains("script-src"),
+            "stored HTML must not be granted a script source: {policy}"
+        );
+        assert_eq!(response.headers()[header::X_FRAME_OPTIONS], "DENY");
+    }
+
+    #[tokio::test]
     async fn security_headers_are_present() {
         let (state, _dir) = state();
         let response = router(state)
             .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
             .await
             .unwrap();
+        let policy = response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        assert!(policy.contains("script-src 'self'"), "{policy}");
         assert!(
-            response
-                .headers()
-                .contains_key(header::CONTENT_SECURITY_POLICY)
+            !policy.contains("unsafe-inline"),
+            "the console needs no inline exemption: {policy}"
         );
         assert_eq!(response.headers()[header::X_FRAME_OPTIONS], "DENY");
         assert_eq!(

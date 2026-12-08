@@ -113,12 +113,21 @@ listed as fixed unless a command or test in this repository exercised it.
 34. **No authentication and loopback only.** The console is read-only, but any
     local process can read it while it runs. It must not be exposed on a LAN.
     The loopback check lives in the CLI `serve` guard.
-35. **CSP allows `'unsafe-inline'`.** The UI is one inline HTML file; a nonce or
-    external bundle would remove the exemption.
-36. **Report files are served inline from the same origin.** A hand-crafted HTML
-    file placed in the reports directory could run inline script under the CSP.
-    The directory is operator-controlled; serving as `attachment` or from a
-    separate origin would remove the risk.
+35. **The console CSP has no inline exemption.** `index.html` loads
+    `/app.css` and `/app.js`, so the policy is `script-src 'self';
+    style-src 'self'` with neither `'unsafe-inline'` nor a nonce. A test asserts
+    this. The cost is that the console is three embedded files rather than one,
+    and changing any of them needs a rebuild.
+36. **(Closed in 0.3.0.)** Report files used to be served inline under the
+    console policy, so a hand-crafted HTML file in the reports directory could
+    have scripted the console origin. Stored HTML is now returned with
+    `Content-Security-Policy: sandbox; default-src 'none'; style-src
+    'unsafe-inline'; img-src data:; font-src data:`. The report stays readable
+    because its stylesheet is inline and it requests no subresources, while
+    script, forms and navigation are blocked. A test asserts the policy, and a
+    headless Chromium run of a report containing `<script>document.title=…` kept
+    the document title and never set the DOM marker. Formats other than HTML are
+    unaffected.
 37. **One viewport was verified.** Captures are 1440×940. The 1080 px and 860 px
     breakpoints were not captured, and no mobile browser was tested.
 38. **No screen-reader session, automated axe/Lighthouse run or user study.**
