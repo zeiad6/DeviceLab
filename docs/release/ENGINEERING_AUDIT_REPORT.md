@@ -170,6 +170,7 @@ Canonical full list: [KNOWN-LIMITATIONS](../KNOWN-LIMITATIONS.md); traceability:
 - Resulting commit `7747835d33c593d3c01099fec84606e63c6c6ec1`: full audit + remediation
 - Resulting commit `8f777a4`: SonarCloud rendering + DOM-XSS + reliability remediation
 - Resulting commit `4c95e7fb5965ecf24da684b090c2ae92dedef1cb`: replace yanked `serde` patches + verification report
+- Resulting commit `c550ecad9ae9b2bb01650f3c1c139dc2a9e44f14`: record final verified checks
 - No history rewriting; no force push
 - Branch `engineering/devicelab-complete-audit`
 - Branch URL: https://github.com/zeiad6/DeviceLab/tree/engineering/devicelab-complete-audit
@@ -178,7 +179,7 @@ Canonical full list: [KNOWN-LIMITATIONS](../KNOWN-LIMITATIONS.md); traceability:
 
 ### Remote checks observed on pushed commits
 
-On `4c95e7fb5965ecf24da684b090c2ae92dedef1cb`, `gh pr checks 3 --watch` returned **exit 0**; remote `CI`, `Docs`, `AI`, `SonarCloud`, Windows/macOS/Linux checks, `Security`, `Secret scan`, `Linux packages and SBOM`, advisory + license checks passed; no failed checks. `CI` run `48186205829`; `Security` run `48186211927`; `Docs` run `48186205798`; `AI` run `48186205944`. On `4c95e7f`, `cargo-deny` no longer reports yanked `serde`,`serde_core`,`serde_derive` `1.0.229`; `serde`→`1.0.230`. Historical failures on pushed `8f777a4` (yanked `serde`) and `7747835` (12 SonarCloud findings) were fixed, not hidden. Non-blocking Node.js 20 deprecation annotations remain. No check was marked passed without an observed result.
+On `c550ecad9ae9b2bb01650f3c1c139dc2a9e44f14`, `gh pr checks 3` returned **exit 0**; remote `CI`, `Docs`, `AI`, `SonarCloud`, Windows/macOS/Linux checks, `Security`, `Secret scan`, `Linux packages and SBOM`, advisory + license checks passed; no failed checks. `CI` run `48186877740`; `Security` run `48186877764`; `Docs` run `48186877838`; `AI` run `48186877737`. `cargo-deny` no longer reports yanked `serde`,`serde_core`,`serde_derive` `1.0.229`; `serde`→`1.0.230`. Historical failures on pushed `8f777a4` (yanked `serde`) and `7747835` (12 SonarCloud findings) were fixed, not hidden. Non-blocking Node.js 20 deprecation annotations remain. No check was marked passed without an observed result. This documentation reconciliation is itself re-checked on the new pushed head.
 
 ## Release readiness verdict
 

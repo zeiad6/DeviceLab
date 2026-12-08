@@ -5,9 +5,11 @@ Chromium headless available. Only Linux was run on hardware. Windows/macOS are
 `IMPLEMENTED_NOT_VERIFIED`; Android/iOS/boot environment are `NOT_IMPLEMENTED`.
 Verified starting `main` commit `9018fe8` on `origin/main`: `CI`, `Security`,
 `Docs` and `AI` are green. The verified `feat/0.3-instrument-console` branch was
-merged into `main`; current `engineering/devicelab-complete-audit` changes are
-not claimed as observed on GitHub Actions until pushed. Earlier `main` runs on
-`89ae75d` are historical `0.2.0`-era evidence, not evidence for `0.3.0`.
+merged into `main`. Pushed `engineering/devicelab-complete-audit` pull request
+#3 has observed `CI`, `Security`, `Docs`, `AI`, `SonarCloud`, Windows/macOS/
+Linux, `Secret scan`, `Linux packages and SBOM`, advisory + licence checks;
+`gh pr checks 3` returned `CHECKS_EXIT=0`. Earlier `main` runs on `89ae75d`
+are historical `0.2.0`-era evidence, not evidence for `0.3.0`.
 
 Legend: **Done** = implemented and covered by tests that ran here.
 **Partial** = implemented with a documented limitation. **Not started** = no
@@ -45,7 +47,7 @@ code.
 | CLI | Done | detect/run/report/verify/definitions/runs/plugins/bench/l10n/ai/update/serve |
 | Packaging | Done | `.tar.gz`, `.deb`, `.rpm`, CycloneDX SBOM, `SHA256SUMS`; contents inspected; two runs at `24f0538` byte-identical; rpm carries the same binary as the deb/tarball; AppImage skipped because the tool is absent; a rebuilt binary was not compared |
 | Release signing | Done locally | `update sign` and a throwaway-key end-to-end run; production key `BLOCKED_WITH_REASON` |
-| CI workflows | Implemented, not verified | Linux validate, Windows/macOS check, package+SBOM, advisories/deny/secret scan, manual signed release; all 33 action references pinned by full commit SHA; no push was made |
+| CI workflows | Partial | `CI`, `Docs`, `Security`, `AI`, `SonarCloud`, Windows/macOS/Linux, package + SBOM, advisories/deny/secret scan observed on pull request #3; `CHECKS_EXIT=0`; manual `release.yml` not run; production key absent; all 33 action references pinned by full commit SHA |
 
 ## Not started
 
@@ -153,8 +155,6 @@ Open, and stated as open:
 - a pinned production update key and a published, signed artifact;
 - Windows/macOS hardware validation and installers;
 - Android/iOS apps and a bootable image;
-- a secret-scan run of the new job observed on GitHub (it scans PR diffs and
-  the full history; the local equivalent ran, but this branch was not pushed);
 - measured accuracy targets (identity, seeded-fault detection, false-FAIL rate);
 - an independent security review;
 - fuzzing, and bit-reproducibility of a rebuilt Rust binary: packaging is

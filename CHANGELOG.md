@@ -25,6 +25,9 @@ has been created or signed; versions below describe repository states.
 - `CI`: use locked test/clippy commands, add `cargo doc --workspace --no-deps
   --locked`, and deny rustdoc warnings.
 - Correct stale console wording and pushed/unpushed status in living docs.
+- Reconcile verified pull request checks, platform compile checks, update
+  download/install implementation, current 0.3.0 baseline, and release blockers
+  in living documentation.
 - `CI` package verification no longer uses `grep -q` in `pipefail` producer
   pipelines; full output is read while matching output is sent to `/dev/null`.
   This avoids `SIGPIPE` from `dpkg-deb`, `rpm`, and `tar`.

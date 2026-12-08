@@ -83,11 +83,11 @@ listed as fixed unless a command or test in this repository exercised it.
     `Phone`.** It does not use Android APIs, and sandbox denials are frequent.
 25. **No x86_64 build was produced on this host.** The source is portable and CI
     builds the target, but the recorded runs are aarch64.
-26. **Cross-compilation was not verified here.** `cargo check --target
-    x86_64-pc-windows-msvc` fails in the `ring` build on this host. CI compiled
-    the workspace on `windows-latest` and `macos-latest` for the 0.2.0-era
-    commit `89ae75d`, but the 0.3.0 adapters have not been compiled there
-    because this branch was not pushed.
+26. **Cross-compilation was not verified on this host.** `cargo check --target
+    x86_64-pc-windows-msvc` was not a successful local check. Separate remote
+    Windows, macOS and Linux compile checks on pull request #3 passed; this is
+    compilation evidence, not real-hardware verification. No local x86_64
+    package was produced on this aarch64 host.
 27. **No native Android or iOS implementation.** Android runs only through the
     Linux adapter and PRoot; iOS has no code.
 
@@ -261,18 +261,19 @@ listed as fixed unless a command or test in this repository exercised it.
 
 ## Project process
 
-74. **The 0.3.0 branch has not been observed on GitHub Actions.** The
-    workflows ran green on `main` for the 0.2.0-era commits, but this feature
-    branch was not pushed, so its results are `IMPLEMENTED_NOT_VERIFIED`. The
-    secret scan runs from a pinned `trufflehog:3.100.1` image over pull-request
-    diffs and the full history; the local full-history scan is recorded in
-    [STATUS.md](STATUS.md). All 33 workflow action references pin a full
-    commit SHA, so a tag bump is no longer the risk; the `master` SHA of
-    `dtolnay/rust-toolchain` still needs a manual refresh because Dependabot
-    cannot track a SHA ref without a version comment. `actions/checkout` stays
-    on v4.4.0: v5-v7 are majors that have not been observed on this repository,
-    and the Node 20 deprecation annotation is a warning, not a failure. The
-    bump is deferred until a run exists to verify it.
+74. **Pull request checks are verified; release publication is not.** On pushed
+    `engineering/devicelab-complete-audit`, pull request #3 has observed `CI`,
+    `Docs`, `Security`, `AI`, `SonarCloud`, Windows/macOS/Linux checks,
+    `Secret scan`, `Linux packages and SBOM`, advisory + licence checks;
+    `gh pr checks 3` returned `CHECKS_EXIT=0`. The secret scan runs from a
+    pinned `trufflehog:3.100.1` image over pull-request diffs and full history;
+    the local full-history scan is recorded in [STATUS.md](STATUS.md). All 33
+    workflow action references pin a full commit SHA; `actions/checkout` stays
+    on v4.4.0 while v5-v7 remain unobserved on this repository. Non-blocking
+    Node.js 20 deprecation annotations remain. The `master` SHA of
+    `dtolnay/rust-toolchain` still needs manual refresh because Dependabot
+    cannot track a SHA ref without a version comment. `release.yml` was not run;
+    no production key, signed release or publication is claimed.
 75. **No third-party review, no user testing, no field deployment.**
 76. **The release workflow builds and signs candidate artifacts; attaching them
     to a release is a separate human decision.** No production key exists, so the

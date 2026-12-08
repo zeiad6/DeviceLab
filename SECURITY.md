@@ -41,10 +41,14 @@ and a local SQLite database where you ask it to.
 - The database and reports are not encrypted at rest. Use OS permissions or
   full-disk encryption.
 - Plugin execution is not implemented, so there is no sandbox to review yet.
-- The update trust root has no pinned production key, so update verification
-  fails closed until the owner pins one. No downloader or installer exists.
-- Releases are not signed; do not treat a binary from an unknown source as
-  authentic. `SHA256SUMS` is a checksum, not a signature.
+- The update trust root has no pinned production key, so the official update
+  channel fails closed until the owner pins one. Signed download, verified
+  installation, rollback and history are implemented; private/self-hosted
+  channels still require an explicitly pinned key. No unsigned update is
+  accepted.
+- No production release has been published or signed; do not treat a binary
+  from an unknown source as authentic. `SHA256SUMS` is a checksum, not a
+  signature.
 - The evidence and audit chains detect silent local edits, not an attacker who
   rewrites every hash. Publisher signing is a later phase.
 - The internal security review is not an independent penetration test.
