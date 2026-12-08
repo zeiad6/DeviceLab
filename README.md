@@ -88,7 +88,7 @@ cargo run -p devicelab-cli -- l10n check --min-percent 100
 | **More platforms** | Windows and macOS providers on a shared `exec` HAL, with 18 and 15 fixture tests. `IMPLEMENTED_NOT_VERIFIED`: no hardware run, no installer. |
 | **Instrument console** | Seven hash-routed views, interactive topology map, detail drawer, gauges, light/dark, RTL, reduced motion, print layout, focus trap, honest empty states. |
 | **Brand** | One geometry, IBM Plex Mono outlines, generated SVGs/PNGs/ICO with a drift guard. See [BRAND_GUIDELINES.md](docs/BRAND_GUIDELINES.md). |
-| **CI** | Linux validate, Windows/macOS compile check, package + SBOM job, dependency/licence audit, a secret scan that actually scans, and a manual signed-release workflow. |
+| **CI** | Linux validate, Windows/macOS compile check, package + SBOM job, dependency/licence audit, a pinned `trufflehog:3.100.1` secret scan over PR diffs and full history, and a manual signed-release workflow. |
 
 The console is not a dashboard of invented numbers: every element is rendered
 from the database or the API, and a missing run is shown as missing.

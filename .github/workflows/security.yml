@@ -37,17 +37,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # The scanner runs from a pinned image rather than the upstream action.
+      # That action derives its base and head from the event; for the weekly
+      # schedule both are empty and it emits `--since-commit --branch`, which
+      # trufflehog 3.100.1 rejects with "expected argument for flag
+      # '--since-commit'" (reproduced locally). The two invocations below were
+      # run against this repository with the same image before being committed.
       - name: Scan the pull request diff
         if: github.event_name == 'pull_request'
-        uses: trufflesecurity/trufflehog@main
-        with:
-          path: ./
-          base: ${{ github.event.pull_request.base.sha }}
-          head: ${{ github.event.pull_request.head.sha }}
-          extra_args: --only-verified
-      - name: Scan the checked-out tree
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src \
+            ghcr.io/trufflesecurity/trufflehog:3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
+            git file:///src \
+              --since-commit "${{ github.event.pull_request.base.sha }}" \
+              --branch "${{ github.event.pull_request.head.sha }}" \
+              --only-verified --fail --no-update --github-actions
+      - name: Scan the full history
         if: github.event_name != 'pull_request'
-        uses: trufflesecurity/trufflehog@main
-        with:
-          path: ./
-          extra_args: --only-verified
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src \
+            ghcr.io/trufflesecurity/trufflehog:3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452 \
+            git file:///src --only-verified --fail --no-update --github-actions

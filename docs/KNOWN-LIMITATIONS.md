@@ -83,9 +83,11 @@ listed as fixed unless a command or test in this repository exercised it.
     `Phone`.** It does not use Android APIs, and sandbox denials are frequent.
 25. **No x86_64 build was produced on this host.** The source is portable and CI
     builds the target, but the recorded runs are aarch64.
-26. **Cross-compilation was not verified.** `cargo check --target
-    x86_64-pc-windows-msvc` fails in the `ring` build on this host; Windows and
-    macOS compile checks live in CI and are unobserved.
+26. **Cross-compilation was not verified here.** `cargo check --target
+    x86_64-pc-windows-msvc` fails in the `ring` build on this host. CI compiled
+    the workspace on `windows-latest` and `macos-latest` for the 0.2.0-era
+    commit `89ae75d`, but the 0.3.0 adapters have not been compiled there
+    because this branch was not pushed.
 27. **No native Android or iOS implementation.** Android runs only through the
     Linux adapter and PRoot; iOS has no code.
 
@@ -112,7 +114,7 @@ listed as fixed unless a command or test in this repository exercised it.
 
 34. **No authentication and loopback only.** The console is read-only, but any
     local process can read it while it runs. It must not be exposed on a LAN.
-    The loopback check lives in the CLI `serve` guard.
+    Both `api_server::serve` and the CLI guard refuse a non-loopback address.
 35. **The console CSP has no inline exemption.** `index.html` loads
     `/app.css` and `/app.js`, so the policy is `script-src 'self';
     style-src 'self'` with neither `'unsafe-inline'` nor a nonce. A test asserts
@@ -249,9 +251,12 @@ listed as fixed unless a command or test in this repository exercised it.
 
 ## Project process
 
-74. **CI was not observed running on GitHub.** The workflow files now run a
-    secret scan on pull request diffs and pushed trees, but no push credential
-    was available here, so every Actions result is `IMPLEMENTED_NOT_VERIFIED`.
+74. **The 0.3.0 branch has not been observed on GitHub Actions.** The
+    workflows ran green on `main` for the 0.2.0-era commits, but this feature
+    branch was not pushed, so its results are `IMPLEMENTED_NOT_VERIFIED`. The
+    secret scan runs from a pinned `trufflehog:3.100.1` image over pull-request
+    diffs and the full history; the local full-history scan is recorded in
+    [STATUS.md](STATUS.md). The pinned tag needs a manual bump.
 75. **No third-party review, no user testing, no field deployment.**
 76. **The release workflow builds and signs candidate artifacts; attaching them
     to a release is a separate human decision.** No production key exists, so the

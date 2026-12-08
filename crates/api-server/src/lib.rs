@@ -68,6 +68,11 @@ pub enum ApiError {
     Forbidden(String),
     #[error("bad request: {0}")]
     BadRequest(String),
+    #[error(
+        "refusing to bind {0}: the console has no authentication and is \
+         loopback-only"
+    )]
+    NonLoopback(std::net::SocketAddr),
     #[error("the database lock was poisoned by a previous panic")]
     LockPoisoned,
 }
@@ -77,7 +82,7 @@ impl IntoResponse for ApiError {
         let status = match self {
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
-            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::BadRequest(_) | Self::NonLoopback(_) => StatusCode::BAD_REQUEST,
             Self::Database(_) | Self::Io(_) | Self::I18n(_) | Self::LockPoisoned => {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
@@ -223,7 +228,16 @@ pub fn router(state: ApiState) -> Router {
 ///
 /// # Errors
 /// Fails when the address cannot be bound.
+/// Binds the console and serves until the process ends.
+///
+/// The console has no authentication, so this refuses anything that is not a
+/// loopback address. The check lives here rather than only in the CLI so a
+/// library caller cannot expose the read-only API to a network; the CLI keeps
+/// its own guard for a clearer message before a listener is attempted.
 pub async fn serve(state: ApiState, address: std::net::SocketAddr) -> Result<(), ApiError> {
+    if !address.ip().is_loopback() {
+        return Err(ApiError::NonLoopback(address));
+    }
     let listener = tokio::net::TcpListener::bind(address).await?;
     axum::serve(listener, router(state)).await?;
     Ok(())
@@ -858,6 +872,23 @@ mod tests {
             "stored HTML must not be granted a script source: {policy}"
         );
         assert_eq!(response.headers()[header::X_FRAME_OPTIONS], "DENY");
+    }
+
+    #[tokio::test]
+    async fn serve_refuses_to_bind_a_network_address() {
+        let (state, _dir) = state();
+        for bind in ["0.0.0.0:0", "[::]:0"] {
+            let address: std::net::SocketAddr = bind.parse().unwrap();
+            let error = serve(state.clone(), address)
+                .await
+                .expect_err("a non-loopback bind must be refused");
+            match error {
+                ApiError::NonLoopback(got) => assert_eq!(got, address),
+                other => panic!("expected NonLoopback for {bind}, got {other:?}"),
+            }
+        }
+        let message = ApiError::NonLoopback("0.0.0.0:8080".parse().unwrap()).to_string();
+        assert!(message.contains("loopback-only"), "{message}");
     }
 
     #[tokio::test]

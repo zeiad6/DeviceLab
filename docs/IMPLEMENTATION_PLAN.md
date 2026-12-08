@@ -142,10 +142,11 @@ or README.
    pin its public half; choose a distribution host. A public GitHub remote now
    exists (`zeiad6/DeviceLab`). Nothing in the repository can substitute for the
    key or the host decision.
-2. **CI observation:** the first runs were observed on 2026-12-08 and CI,
-   Security, AI and Docs pass. The secret scan still skips when `BASE == HEAD`
-   (SECURITY_AUDIT F9), so the job needs a base ref before its green means a
-   scan actually ran.
+2. **CI observation:** the first runs on `main` were observed on 2026-12-08
+   and CI, Security, AI and Docs pass for the 0.2.0-era commit `89ae75d`. The
+   0.3.0 branch has not been pushed. The secret-scan job now calls a pinned
+   trufflehog image and scans the full history on push and schedule; the
+   upstream action's scheduled path was broken (SECURITY_AUDIT F9).
 3. **Locale review:** all 16 locales now carry the full 180-key set, but 14 are
    `Draft`. Native-speaker review is still needed before calling them reviewed;
    machine translation must not be presented as reviewed.

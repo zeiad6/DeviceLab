@@ -36,8 +36,9 @@ has been created or signed; versions below describe repository states.
 - **Brand kit**: `assets/branding/` generated from one geometry with IBM Plex
   Mono outlines, a drift guard, and `docs/BRAND_GUIDELINES.md`.
 - **CI/CD**: Windows/macOS compile check, Linux package + SBOM job, a secret
-  scan that scans pull request diffs and pushed trees, and a manual signed
-  release workflow that fails without the signing secret.
+  scan run from a pinned `trufflehog:3.100.1` image over pull-request diffs and
+  the full history, and a manual signed release workflow that fails without the
+  signing secret.
 
 ### Changed
 
@@ -58,6 +59,12 @@ has been created or signed; versions below describe repository states.
   requested input; it now refuses.
 - New CLI code failed `clippy -D warnings` (too many arguments, manual checked
   division); both are fixed.
+- The secret-scan action's scheduled path was broken: with no base or head it
+  emitted an empty `--since-commit --branch`, which trufflehog 3.100.1 rejects
+  with `expected argument for flag '--since-commit'` (reproduced locally). The
+  job now calls the pinned image directly and scans the full history on push
+  and schedule. A local full-history scan of this repository (18 commits, 695
+  chunks, 2,045,145 bytes) found no verified or unverified secrets.
 
 ### Not done
 
@@ -116,7 +123,9 @@ has been created or signed; versions below describe repository states.
 - The GitHub workflows were observed for the first time on 2026-12-08. The
   first push failed on the advisory gate and on an AI JSON assertion; after
   both fixes, CI, Security, AI and Docs pass on commit `89ae75d`. The
-  secret-scan job still skips its scan when `BASE == HEAD` (F9).
+  secret-scan job's schedule path was later found to be broken (F9): the
+  echoed `BASE and HEAD commits are the same` string was script source, not a
+  skip, and push ranges did scan; the scheduled run could not start.
 - Version raised from 0.1.0 to 0.2.0 across the workspace.
 
 ### Fixed

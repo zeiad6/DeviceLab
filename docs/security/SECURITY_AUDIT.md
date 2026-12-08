@@ -77,14 +77,14 @@ Severity reflects impact in the intended local, single-operator deployment.
 | # | Finding | Severity | Status |
 |---|---|---|---|
 | F1 | The console was one inline HTML file, so the CSP needed `'unsafe-inline'` for scripts and styles. | Low | **Closed in 0.3.0.** `index.html` loads external `/app.css` and `/app.js`; the policy is `script-src 'self'; style-src 'self'` with no inline exemption, asserted by `security_headers_are_present`. |
-| F2 | Loopback enforcement lives in the CLI `serve` guard, not in `api_server::serve` itself. A library caller could bind `0.0.0.0`. | Low | Documented; a library-level check is on the backlog |
+| F2 | Loopback enforcement lived in the CLI `serve` guard only, not in `api_server::serve`, so a library caller could bind `0.0.0.0`. | Low | **Closed in 0.3.0.** `api_server::serve` now returns `ApiError::NonLoopback` before binding for any non-loopback address; `serve_refuses_to_bind_a_network_address` covers IPv4 and IPv6 wildcards, and the CLI keeps its own guard for a message before a listener is attempted. |
 | F3 | The console has no authentication. | Informational | By design for a read-only loopback tool; must not be exposed |
 | F4 | A report HTML file served with `Content-Disposition: inline` shares the console origin, so a malicious file in the reports directory could script it. | Low | **Closed in 0.3.0.** Stored HTML is served under `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'` with `img-src`/`font-src` limited to `data:`. A test asserts the header, and a headless Chromium run confirmed that a `<script>` inside a report does not execute. |
 | F5 | Database and reports are not encrypted at rest. | Medium | Accepted; rely on OS permissions or full-disk encryption. No SQLCipher integration |
 | F6 | Report fingerprints detect edits but not forgery: anyone who rewrites the whole report can recompute them. | Medium | Accepted; publisher signing is a separate, unimplemented feature. The update verifier does not sign reports |
 | F7 | The AI path can send the evidence package to any configured endpoint. | Medium | Operator-controlled and documented; default is localhost; `--no-model` avoids all egress. No allow-list of endpoints |
 | F8 | Update manifests can be replayed: there is no signed expiry or monotonic counter. | Low | An old signed manifest can hide a newer release but cannot force an install; `check` never downgrades |
-| F9 | No secret scanning had run in CI at review time. | Low | The secret-scan job ran on 2026-12-08 and reported success, but TruffleHog logged `BASE and HEAD commits are the same` and therefore scanned nothing. The working tree and full git history were scanned manually for key patterns with no result; the workflow needs a base ref before its success means a scan happened |
+| F9 | The secret-scan job could not scan on schedule, and an earlier audit misread the action's echoed script as a skip. | Low | **Fixed in 0.3.0; Actions run unobserved.** The upstream action emits `--since-commit --branch` when both refs are empty, and trufflehog 3.100.1 exits 1 with `expected argument for flag '--since-commit'` (reproduced locally). The job now calls the pinned `ghcr.io/trufflesecurity/trufflehog:3.100.1` image directly: PRs scan base..head, pushes and the weekly schedule scan the full history. Local full-history scan of 18 commits: 695 chunks, 2,045,145 bytes, 0 verified and 0 unverified secrets, exit 0; a HEAD~1..HEAD diff scan scanned 8 chunks and 3,791 bytes. CI run logs for the earlier workflow show push ranges were scanned (12, 9 and 97 chunks, 0 secrets), so the echoed string was not a skip; the schedule path was the real defect. The first run of the new job needs a push |
 | F10 | Plugins are verified but never executed, so there is no sandbox to assess. | Informational | Execution is not implemented; nothing to exploit |
 | F11 | `cargo-deny` was not installed on the validation host at review time, so the advisory database had not been queried there. | Low | Closed for 0.2.0: `cargo-deny` 0.22.3 was run against this lock file and `cargo-audit` 0.23.0 ran in CI; no vulnerabilities were reported. The one unmaintained advisory is F13 |
 | F12 | Console responses are gzip-compressed; a future page reflecting secrets could enable compression side channels. | Informational | No secrets are rendered; local-only service |
@@ -102,7 +102,7 @@ guarantee: the review was not adversarial beyond the author's own attempts.
 | Malicious plugin | signature, hash and API version checked; not executed |
 | Local attacker reading the database | possible with file access; no encryption (F5) |
 | Local attacker on loopback | can read the read-only console (F3) |
-| Remote attacker | no listening public interface; console refuses non-loopback bind (F2 caveat) |
+| Remote attacker | no listening public interface; `api_server::serve` refuses a non-loopback bind (F2) |
 | Prompt injection through report strings | model has no tools and cannot change deterministic fields; ids and percentages validated |
 | Supply-chain compromise | pinned lockfile, `deny.toml`, `--locked` builds; the packaging script emits a CycloneDX SBOM |
 | Stolen release key | defeats update verification; custody is procedural (see `docs/UPDATE_SYSTEM.md`) |
@@ -112,12 +112,15 @@ guarantee: the review was not adversarial beyond the author's own attempts.
 1. ~~Add a nonce-based CSP and move the UI to an external bundle (F1).~~
    Closed in 0.3.0: the UI is external files and the CSP has no inline
    exemption.
-2. Enforce loopback inside `api_server::serve`, not only the CLI (F2).
+2. ~~Enforce loopback inside `api_server::serve`, not only the CLI (F2).~~
+   Closed in 0.3.0: the library refuses non-loopback addresses itself.
 3. ~~Serve report files as `attachment`, or from a separate origin (F4).~~
    Closed in 0.3.0 with a `sandbox` policy that keeps reports viewable.
 4. ~~Produce an SBOM.~~ Done: `scripts/package/package-linux.sh` writes a
    CycloneDX SBOM. `cargo-deny` and `cargo-audit` run in CI and pass (F11);
-   give the secret scan a base ref so it actually scans (F9).
+   ~~give the secret scan a base ref so it actually scans (F9)~~ — the job now
+   runs the pinned scanner directly and scans full history on push and
+   schedule.
 5. Decide on encryption at rest: document OS-level guidance or integrate
    SQLCipher (F5).
 6. If reports leave the machine, add publisher signing (F6); until then the

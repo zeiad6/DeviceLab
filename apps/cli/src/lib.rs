@@ -2377,6 +2377,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_console_refuses_a_network_bind() {
+        let error = serve(Path::new("devicelab.db"), Path::new("."), "0.0.0.0:0")
+            .await
+            .expect_err("a network bind must be refused");
+        match error {
+            CliError::Usage(message) => assert!(message.contains("loopback only"), "{message}"),
+            other => panic!("expected a usage error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
     async fn simulated_run_writes_verifiable_reports() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("reports");
