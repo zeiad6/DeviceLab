@@ -10,9 +10,12 @@
 //!    file matches the entry the signature covered.
 //!
 //! This crate performs both checks and answers "is a newer release available
-//! for this platform and channel". It never downloads, installs or replaces a
-//! binary: those steps belong to a packaging format and an operator decision,
-//! and are documented as not shipped rather than simulated here.
+//! for this platform and channel". It then offers the portable install path
+//! used on Linux: a verified artifact is downloaded through the shared
+//! `devicelab-downloader`, extracted under `versions/<version>/`, and made
+//! active by rewriting `install.json`; the previous version stays on disk for
+//! an explicit rollback. Distribution packages (deb, rpm, AppImage) are owned
+//! by the package manager and are not replaced by this code.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -25,6 +28,15 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+pub mod download;
+pub mod install;
+
+pub use download::{StagedArtifact, download_release};
+pub use install::{
+    BINARY_NAME, EXTRACT_LIMIT, HISTORY_FILE, HISTORY_SCHEMA, InstallEvent, InstallEventKind,
+    InstallHistory, InstallOutcome, Installer, MAX_ENTRIES, extract_tar_gz, extract_tar_gz_capped,
+};
 
 /// The only manifest schema this build understands.
 pub const MANIFEST_SCHEMA: u32 = 1;
@@ -56,6 +68,12 @@ pub enum UpdateError {
     InvalidTrust(String),
     /// No release matches the requested version and platform.
     NoSuchRelease { version: String, platform: String },
+    /// The artifact transfer failed before verification.
+    Download(String),
+    /// The release archive breaks the layout contract or cannot be read.
+    Archive(String),
+    /// Installation was refused or the install root could not be updated.
+    Install(String),
 }
 
 impl fmt::Display for UpdateError {
@@ -96,6 +114,9 @@ impl fmt::Display for UpdateError {
             Self::NoSuchRelease { version, platform } => {
                 write!(f, "manifest has no release {version} for {platform}")
             }
+            Self::Download(reason) => write!(f, "download failed: {reason}"),
+            Self::Archive(reason) => write!(f, "release archive is not usable: {reason}"),
+            Self::Install(reason) => write!(f, "installation refused: {reason}"),
         }
     }
 }

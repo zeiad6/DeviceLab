@@ -186,6 +186,42 @@ pub enum AiCommands {
         /// Path to the GGUF file.
         file: PathBuf,
     },
+    /// Download a model and verify its pinned SHA-256 before use.
+    Pull {
+        /// Manifest id; the default is the Apache-2.0 1.5B model.
+        #[arg(default_value = "qwen2.5-1.5b-instruct-q4_k_m")]
+        id: String,
+        /// Directory for the GGUF file; defaults to the platform data directory.
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// Replace an existing file that does not match its pins.
+        #[arg(long)]
+        force: bool,
+        /// Accept a licence that is not Apache-2.0 (printed with its URL).
+        #[arg(long)]
+        accept_license: bool,
+    },
+    /// Start llama-server for a downloaded model and keep it in the foreground.
+    Serve {
+        /// Manifest id; the default is the Apache-2.0 1.5B model.
+        #[arg(default_value = "qwen2.5-1.5b-instruct-q4_k_m")]
+        id: String,
+        /// Directory holding the GGUF file; defaults to the platform data directory.
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// llama-server binary; a bare name is looked up on PATH.
+        #[arg(long, default_value = "llama-server")]
+        binary: PathBuf,
+        /// Loopback port; 0 asks the operating system for a free one.
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Worker threads passed to llama.cpp; 0 lets it decide.
+        #[arg(long, default_value_t = 0)]
+        threads: u16,
+        /// Override the context size recorded in the manifest.
+        #[arg(long)]
+        ctx: Option<u32>,
+    },
     /// Compose a narrative from a sealed JSON report.
     Compose {
         /// JSON report produced by `devicelab run`.
@@ -277,6 +313,79 @@ pub enum UpdateCommands {
     },
     /// Print the release key this build trusts.
     Trust {
+        /// Machine-readable output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Download a signed release artifact, resuming a partial transfer.
+    Download {
+        /// Manifest JSON file.
+        manifest: PathBuf,
+        /// Detached Ed25519 signature over the exact manifest bytes (hex).
+        #[arg(long)]
+        signature: PathBuf,
+        /// Public key in hex; defaults to the key pinned in this build.
+        #[arg(long, value_name = "HEX")]
+        key: Option<String>,
+        /// Release version to download, for example `0.3.0`.
+        #[arg(long)]
+        version: String,
+        /// Platform id; defaults to this build's target.
+        #[arg(long)]
+        platform: Option<String>,
+        /// Directory that receives the verified artifact.
+        #[arg(long)]
+        dir: PathBuf,
+        /// Replace an existing file that does not match the signed entry.
+        #[arg(long)]
+        force: bool,
+        /// Machine-readable output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install a verified artifact into a portable versioned root.
+    Install {
+        /// Manifest JSON file.
+        manifest: PathBuf,
+        /// Detached Ed25519 signature over the exact manifest bytes (hex).
+        #[arg(long)]
+        signature: PathBuf,
+        /// Public key in hex; defaults to the key pinned in this build.
+        #[arg(long, value_name = "HEX")]
+        key: Option<String>,
+        /// Release version the artifact belongs to.
+        #[arg(long)]
+        version: String,
+        /// Platform id; defaults to this build's target.
+        #[arg(long)]
+        platform: Option<String>,
+        /// Archive to install; it is hashed against the signed entry first.
+        #[arg(long)]
+        archive: PathBuf,
+        /// Install root holding versions/, bin/ and install.json.
+        #[arg(long)]
+        root: PathBuf,
+        /// Reinstall the active version or install an older one.
+        #[arg(long)]
+        force: bool,
+        /// Machine-readable output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Make the previous installed version active again.
+    Rollback {
+        /// Install root holding versions/, bin/ and install.json.
+        #[arg(long)]
+        root: PathBuf,
+        /// Machine-readable output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the install history of a root.
+    History {
+        /// Install root holding versions/, bin/ and install.json.
+        #[arg(long)]
+        root: PathBuf,
         /// Machine-readable output.
         #[arg(long)]
         json: bool,
@@ -402,6 +511,20 @@ pub async fn run(cli: Cli) -> Result<i32, CliError> {
             AiCommands::Models { json } => ai_models(json),
             AiCommands::Verify { id, file, json } => ai_verify(&id, &file, json),
             AiCommands::Pin { file } => ai_pin(&file),
+            AiCommands::Pull {
+                id,
+                dir,
+                force,
+                accept_license,
+            } => ai_pull(&id, dir.as_deref(), force, accept_license).await,
+            AiCommands::Serve {
+                id,
+                dir,
+                binary,
+                port,
+                threads,
+                ctx,
+            } => ai_serve(&id, dir.as_deref(), &binary, port, threads, ctx).await,
             AiCommands::Compose {
                 report,
                 locale,
@@ -463,6 +586,59 @@ pub async fn run(cli: Cli) -> Result<i32, CliError> {
                 json,
             ),
             UpdateCommands::Trust { json } => update_trust(json),
+            UpdateCommands::Download {
+                manifest,
+                signature,
+                key,
+                version,
+                platform,
+                dir,
+                force,
+                json,
+            } => {
+                update_download(
+                    SignedSource {
+                        manifest: &manifest,
+                        signature: &signature,
+                        key: key.as_deref(),
+                    },
+                    ReleaseRequest {
+                        version: &version,
+                        platform: platform.as_deref(),
+                    },
+                    &dir,
+                    force,
+                    json,
+                )
+                .await
+            }
+            UpdateCommands::Install {
+                manifest,
+                signature,
+                key,
+                version,
+                platform,
+                archive,
+                root,
+                force,
+                json,
+            } => update_install(
+                SignedSource {
+                    manifest: &manifest,
+                    signature: &signature,
+                    key: key.as_deref(),
+                },
+                ReleaseRequest {
+                    version: &version,
+                    platform: platform.as_deref(),
+                },
+                &archive,
+                &root,
+                force,
+                json,
+            ),
+            UpdateCommands::Rollback { root, json } => update_rollback(&root, json),
+            UpdateCommands::History { root, json } => update_history(&root, json),
         },
         Commands::Serve { db, reports, bind } => serve(&db, &reports, &bind).await,
     }
@@ -1317,6 +1493,177 @@ fn ai_pin(file: &Path) -> Result<i32, CliError> {
     Ok(0)
 }
 
+fn human_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+/// Download a model, verify it, and report where it was written.
+async fn ai_pull(
+    id: &str,
+    dir: Option<&Path>,
+    force: bool,
+    accept_license: bool,
+) -> Result<i32, CliError> {
+    let manifest = devicelab_ai_engine::ModelManifest::embedded()?;
+    let entry = manifest.get(id).ok_or_else(|| {
+        CliError::Usage(format!(
+            "unknown model '{id}'; run `devicelab ai models` for the list"
+        ))
+    })?;
+    let source = entry.source.as_ref().ok_or_else(|| {
+        CliError::Usage(format!(
+            "model '{id}' has no download source; install it manually and run `devicelab ai pin`"
+        ))
+    })?;
+    let dir = match dir {
+        Some(path) => path.to_path_buf(),
+        None => devicelab_ai_engine::models_dir()?,
+    };
+
+    if devicelab_ai_engine::requires_license_acceptance(entry) && !accept_license {
+        eprintln!("model '{id}' is licensed under {}.", entry.license);
+        if let Some(url) = &entry.license_url {
+            eprintln!("terms: {url}");
+        }
+        eprintln!(
+            "Read the terms, then re-run with --accept-license to download \
+             {} from the publisher.",
+            human_bytes(source.bytes)
+        );
+        return Ok(4);
+    }
+
+    println!("model:   {}", entry.id);
+    println!(
+        "license: {} (weights are not shipped with DeviceLab)",
+        entry.license
+    );
+    println!(
+        "file:    {}",
+        devicelab_ai_engine::model_path(&dir, entry).display()
+    );
+    println!(
+        "size:    {} ({} bytes)",
+        human_bytes(source.bytes),
+        source.bytes
+    );
+    println!("source:  {}", source.url);
+    let partial = devicelab_ai_engine::partial_path(&dir, entry);
+    if let Ok(meta) = std::fs::metadata(&partial)
+        && meta.len() > 0
+    {
+        println!(
+            "resume:  {} of a partial download is already present",
+            human_bytes(meta.len())
+        );
+    }
+
+    let client = reqwest::Client::builder()
+        .user_agent(format!("devicelab/{}", tool_version()))
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|error| devicelab_ai_engine::AiError::Download(format!("HTTP client: {error}")))?;
+
+    let mut last_step = u64::MAX;
+    let outcome = devicelab_ai_engine::download_model(&client, entry, &dir, force, |progress| {
+        let percent = progress
+            .total
+            .filter(|total| *total > 0)
+            .map_or(0, |total| progress.downloaded.saturating_mul(100) / total);
+        if percent / 2 != last_step / 2 {
+            last_step = percent;
+            eprint!(
+                "\rdownloading {percent}% ({})",
+                human_bytes(progress.downloaded)
+            );
+        }
+    })
+    .await?;
+    eprintln!();
+
+    if outcome.downloaded {
+        println!(
+            "verified SHA-256 and wrote the model ({} resumed).",
+            human_bytes(outcome.resumed_from)
+        );
+    } else {
+        println!("already present and verified; nothing was downloaded.");
+    }
+    println!("sha256:  {}", outcome.sha256);
+    println!("path:    {}", outcome.path.display());
+    println!(
+        "\nStart the local narrator with:\n  devicelab ai serve --dir {}",
+        dir.display()
+    );
+    Ok(0)
+}
+
+/// Start llama-server, print its endpoint, and stop it on Ctrl-C.
+async fn ai_serve(
+    id: &str,
+    dir: Option<&Path>,
+    binary: &Path,
+    port: u16,
+    threads: u16,
+    ctx: Option<u32>,
+) -> Result<i32, CliError> {
+    let manifest = devicelab_ai_engine::ModelManifest::embedded()?;
+    let entry = manifest.get(id).ok_or_else(|| {
+        CliError::Usage(format!(
+            "unknown model '{id}'; run `devicelab ai models` for the list"
+        ))
+    })?;
+    let dir = match dir {
+        Some(path) => path.to_path_buf(),
+        None => devicelab_ai_engine::models_dir()?,
+    };
+    let path = devicelab_ai_engine::model_path(&dir, entry);
+    if !path.exists() {
+        return Err(CliError::Usage(format!(
+            "model '{id}' is not installed at {}; run `devicelab ai pull --dir {}` first",
+            path.display(),
+            dir.display()
+        )));
+    }
+    let verification = devicelab_ai_engine::verify_model(&path, entry)?;
+    if !(verification.hash_matches && verification.size_matches) {
+        return Err(CliError::Usage(format!(
+            "{} does not match its pinned SHA-256 (computed {}); download it again",
+            path.display(),
+            verification.sha256
+        )));
+    }
+
+    let mut config =
+        devicelab_ai_engine::LlamaServerConfig::for_entry(binary.to_path_buf(), path, entry);
+    config.port = port;
+    config.threads = threads;
+    if let Some(ctx) = ctx {
+        config.context_tokens = ctx;
+    }
+
+    let mut server = devicelab_ai_engine::LlamaServer::start(&config).await?;
+    println!("model:    {}", entry.id);
+    println!("endpoint: {}", server.endpoint());
+    println!("log:      {}", server.log_path().display());
+    println!("Press Ctrl-C to stop the server.");
+    tokio::signal::ctrl_c().await?;
+    server.stop().await;
+    println!("server stopped.");
+    Ok(0)
+}
+
 async fn ai_compose(
     report_path: &Path,
     locale: &str,
@@ -1637,6 +1984,229 @@ fn update_trust(as_json: bool) -> Result<i32, CliError> {
         }
         if !trust.notes.is_empty() {
             println!("\n{}", trust.notes);
+        }
+    }
+    Ok(0)
+}
+
+/// Find one release entry or explain which versions exist for the platform.
+fn requested_release<'a>(
+    manifest: &'a devicelab_update_engine::Manifest,
+    version: &str,
+    platform: &str,
+) -> Result<&'a devicelab_update_engine::Release, CliError> {
+    manifest.release(version, platform).ok_or_else(|| {
+        let known: Vec<&str> = manifest
+            .releases
+            .iter()
+            .filter(|release| release.platform == platform)
+            .map(|release| release.version.as_str())
+            .collect();
+        CliError::Usage(format!(
+            "manifest has no release '{version}' for {platform}; known versions: {}",
+            if known.is_empty() {
+                "none".to_owned()
+            } else {
+                known.join(", ")
+            }
+        ))
+    })
+}
+
+/// A manifest path, its detached signature and the key to check it with.
+struct SignedSource<'a> {
+    manifest: &'a Path,
+    signature: &'a Path,
+    key: Option<&'a str>,
+}
+
+/// Which release of a manifest to act on.
+struct ReleaseRequest<'a> {
+    version: &'a str,
+    platform: Option<&'a str>,
+}
+
+/// Download a signed release artifact into a staging directory.
+async fn update_download(
+    source: SignedSource<'_>,
+    request: ReleaseRequest<'_>,
+    dir: &Path,
+    force: bool,
+    as_json: bool,
+) -> Result<i32, CliError> {
+    let (manifest, _) = load_signed_manifest(source.manifest, source.signature, source.key)?;
+    let platform = platform_or_default(request.platform);
+    let version = request.version;
+    let release = requested_release(&manifest, version, &platform)?;
+    std::fs::create_dir_all(dir)?;
+    let destination = dir.join(format!("devicelab-{version}-{platform}.tar.gz"));
+
+    let client = reqwest::Client::builder()
+        .user_agent(format!("devicelab/{}", tool_version()))
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|error| CliError::Usage(format!("HTTP client: {error}")))?;
+
+    if !as_json {
+        println!("version:  {}", release.version);
+        println!("platform: {platform}");
+        println!("file:     {}", destination.display());
+        println!(
+            "size:     {} ({} bytes)",
+            human_bytes(release.bytes),
+            release.bytes
+        );
+        println!("source:   {}", release.url);
+        if let Ok(meta) = std::fs::metadata(destination.with_file_name(format!(
+            "{}.part",
+            destination
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+        ))) && meta.len() > 0
+        {
+            println!(
+                "resume:   {} of a partial download is already present",
+                human_bytes(meta.len())
+            );
+        }
+    }
+
+    let mut last_step = u64::MAX;
+    let artifact = devicelab_update_engine::download_release(
+        &client,
+        release,
+        &destination,
+        force,
+        |progress| {
+            if as_json {
+                return;
+            }
+            let percent = progress
+                .downloaded
+                .saturating_mul(100)
+                .checked_div(progress.total)
+                .unwrap_or(0);
+            if percent / 2 != last_step / 2 {
+                last_step = percent;
+                eprint!(
+                    "\rdownloading {percent}% ({})",
+                    human_bytes(progress.downloaded)
+                );
+            }
+        },
+    )
+    .await?;
+    if !as_json {
+        eprintln!();
+    }
+
+    if as_json {
+        let value = serde_json::json!({
+            "version": release.version,
+            "platform": platform,
+            "path": artifact.path.display().to_string(),
+            "bytes": artifact.bytes,
+            "sha256": artifact.sha256,
+            "resumed_from": artifact.resumed_from,
+            "downloaded": artifact.downloaded,
+        });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+    } else if artifact.downloaded {
+        println!(
+            "verified SHA-256 and wrote the artifact ({} resumed).",
+            human_bytes(artifact.resumed_from)
+        );
+        println!("sha256:   {}", artifact.sha256);
+        println!("path:     {}", artifact.path.display());
+    } else {
+        println!("already present and verified; nothing was downloaded.");
+        println!("sha256:   {}", artifact.sha256);
+        println!("path:     {}", artifact.path.display());
+    }
+    Ok(0)
+}
+
+/// Verify a local artifact against the signed entry and install it.
+fn update_install(
+    source: SignedSource<'_>,
+    request: ReleaseRequest<'_>,
+    archive: &Path,
+    root: &Path,
+    force: bool,
+    as_json: bool,
+) -> Result<i32, CliError> {
+    let (manifest, _) = load_signed_manifest(source.manifest, source.signature, source.key)?;
+    let platform = platform_or_default(request.platform);
+    let release = requested_release(&manifest, request.version, &platform)?;
+
+    let mut installer = devicelab_update_engine::Installer::open(root)?;
+    let outcome = installer.install(release, archive, force)?;
+
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&outcome)?);
+    } else {
+        println!("version:   {}", outcome.version);
+        println!("directory: {}", outcome.directory.display());
+        println!("binary:    {}", outcome.binary.display());
+        println!(
+            "previous:  {}",
+            outcome.previous.as_deref().unwrap_or("none")
+        );
+        if outcome.reinstalled {
+            println!("note:      the same version was already active and was replaced");
+        }
+        println!("history:   {}", installer.history_path().display());
+        println!(
+            "\nRoll back with:\n  devicelab update rollback --root {}",
+            root.display()
+        );
+    }
+    Ok(0)
+}
+
+fn update_rollback(root: &Path, as_json: bool) -> Result<i32, CliError> {
+    let mut installer = devicelab_update_engine::Installer::open(root)?;
+    let outcome = installer.rollback()?;
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(&outcome)?);
+    } else {
+        println!("version:   {}", outcome.version);
+        println!("binary:    {}", outcome.binary.display());
+        println!(
+            "rolled back from: {}",
+            outcome.previous.as_deref().unwrap_or("none")
+        );
+    }
+    Ok(0)
+}
+
+fn update_history(root: &Path, as_json: bool) -> Result<i32, CliError> {
+    let installer = devicelab_update_engine::Installer::open(root)?;
+    let history = installer.history();
+    if as_json {
+        println!("{}", serde_json::to_string_pretty(history)?);
+        return Ok(0);
+    }
+    println!(
+        "current:   {}",
+        history.current.as_deref().unwrap_or("none")
+    );
+    println!(
+        "previous:  {}",
+        history.previous.as_deref().unwrap_or("none")
+    );
+    if history.events.is_empty() {
+        println!("events:    none");
+    } else {
+        println!("events:");
+        for event in &history.events {
+            println!(
+                "  {}  {:?}  {}  (previous: {})",
+                event.at,
+                event.kind,
+                event.version,
+                event.previous.as_deref().unwrap_or("none")
+            );
         }
     }
     Ok(0)
@@ -2116,6 +2686,152 @@ mod tests {
     async fn update_trust_reports_the_embedded_state() {
         let trust = parse(&["devicelab", "update", "trust", "--json"]);
         assert_eq!(run(trust).await.unwrap(), 0);
+    }
+
+    // --- portable install ----------------------------------------------
+
+    /// Write a real release tarball and return its path, length and hash.
+    fn release_tarball(dir: &Path, name: &str, binary: &[u8]) -> (PathBuf, u64, String) {
+        let path = dir.join(name);
+        let file = std::fs::File::create(&path).unwrap();
+        let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+        let mut builder = tar::Builder::new(encoder);
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o755);
+        header.set_size(binary.len() as u64);
+        builder
+            .append_data(&mut header, "devicelab", binary)
+            .unwrap();
+        builder.into_inner().unwrap().finish().unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let digest = sha256_hex(&bytes);
+        (path, bytes.len() as u64, digest)
+    }
+
+    fn install_manifest(releases: &[(&str, &str, u64, &str)]) -> String {
+        let entries: Vec<serde_json::Value> = releases
+            .iter()
+            .map(|(version, platform, bytes, sha256)| {
+                serde_json::json!({
+                    "version": version,
+                    "channel": "stable",
+                    "platform": platform,
+                    "url": format!("https://updates.example/{version}-{platform}.tar.gz"),
+                    "bytes": bytes,
+                    "sha256": sha256,
+                })
+            })
+            .collect();
+        serde_json::json!({
+            "schema": 1,
+            "updated": "2026-12-08",
+            "releases": entries,
+        })
+        .to_string()
+    }
+
+    #[tokio::test]
+    async fn update_install_history_and_rollback_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old_archive, old_bytes, old_sha) =
+            release_tarball(dir.path(), "0.3.0.tar.gz", b"binary-three");
+        let (new_archive, new_bytes, new_sha) =
+            release_tarball(dir.path(), "0.4.0.tar.gz", b"binary-four");
+        let source = install_manifest(&[
+            ("0.3.0", "linux-aarch64", old_bytes, &old_sha),
+            ("0.4.0", "linux-aarch64", new_bytes, &new_sha),
+        ]);
+        let (manifest, signature, public) = write_signed_manifest(dir.path(), &source);
+        let root = dir.path().join("root");
+
+        for (version, archive) in [("0.3.0", &old_archive), ("0.4.0", &new_archive)] {
+            let install = parse(&[
+                "devicelab",
+                "update",
+                "install",
+                manifest.to_str().unwrap(),
+                "--signature",
+                signature.to_str().unwrap(),
+                "--key",
+                &public,
+                "--version",
+                version,
+                "--platform",
+                "linux-aarch64",
+                "--archive",
+                archive.to_str().unwrap(),
+                "--root",
+                root.to_str().unwrap(),
+            ]);
+            assert_eq!(run(install).await.unwrap(), 0);
+        }
+        assert_eq!(
+            std::fs::read(root.join("versions/0.4.0/devicelab")).unwrap(),
+            b"binary-four"
+        );
+
+        let history = parse(&[
+            "devicelab",
+            "update",
+            "history",
+            "--root",
+            root.to_str().unwrap(),
+            "--json",
+        ]);
+        assert_eq!(run(history).await.unwrap(), 0);
+        let stored: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(root.join("install.json")).unwrap())
+                .unwrap();
+        assert_eq!(stored["current"], "0.4.0");
+        assert_eq!(stored["previous"], "0.3.0");
+        assert_eq!(stored["events"].as_array().unwrap().len(), 2);
+
+        let rollback = parse(&[
+            "devicelab",
+            "update",
+            "rollback",
+            "--root",
+            root.to_str().unwrap(),
+        ]);
+        assert_eq!(run(rollback).await.unwrap(), 0);
+        let stored: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(root.join("install.json")).unwrap())
+                .unwrap();
+        assert_eq!(stored["current"], "0.3.0");
+        assert_eq!(stored["previous"], "0.4.0");
+    }
+
+    #[tokio::test]
+    async fn update_install_refuses_a_tampered_artifact() {
+        let dir = tempfile::tempdir().unwrap();
+        let (archive, bytes, _sha) = release_tarball(dir.path(), "0.3.0.tar.gz", b"binary");
+        let source = install_manifest(&[("0.3.0", "linux-aarch64", bytes, &"e".repeat(64))]);
+        let (manifest, signature, public) = write_signed_manifest(dir.path(), &source);
+        let root = dir.path().join("root");
+        let install = parse(&[
+            "devicelab",
+            "update",
+            "install",
+            manifest.to_str().unwrap(),
+            "--signature",
+            signature.to_str().unwrap(),
+            "--key",
+            &public,
+            "--version",
+            "0.3.0",
+            "--platform",
+            "linux-aarch64",
+            "--archive",
+            archive.to_str().unwrap(),
+            "--root",
+            root.to_str().unwrap(),
+        ]);
+        let error = run(install).await.unwrap_err();
+        assert!(matches!(
+            error,
+            CliError::Update(devicelab_update_engine::UpdateError::Install(_))
+        ));
+        assert!(!root.join("install.json").exists());
     }
 
     #[test]

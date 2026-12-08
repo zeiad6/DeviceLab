@@ -25,8 +25,15 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub mod client;
+pub mod models;
+pub mod server;
 
 pub use client::{Composition, LlmConfig, NarrativeSource, compose};
+pub use models::{
+    DEFAULT_MODEL_ID, DownloadOutcome, DownloadProgress, download_model, model_path, models_dir,
+    partial_path, requires_license_acceptance,
+};
+pub use server::{LlamaServer, LlamaServerConfig, health};
 
 /// Version of the narrative contract. Bumped when a field changes meaning.
 pub const NARRATIVE_SCHEMA: u32 = 1;
@@ -46,6 +53,12 @@ pub enum AiError {
     Io(#[from] std::io::Error),
     #[error("model manifest: {0}")]
     Manifest(String),
+    #[error("model directory: {0}")]
+    Directory(String),
+    #[error("model download: {0}")]
+    Download(String),
+    #[error("model server: {0}")]
+    Server(String),
     #[error("model request failed: {0}")]
     Transport(String),
     #[error("model returned HTTP {status}: {body}")]
@@ -798,6 +811,17 @@ fn fallback_arabic(package: &EvidencePackage) -> (String, String, Vec<NarrativeS
 // Model manifest and verification
 // ---------------------------------------------------------------------------
 
+/// Publisher location and expected content of a model file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ModelSource {
+    /// HTTPS URL of the GGUF file.
+    pub url: String,
+    /// SHA-256 the publisher advertises for the complete file.
+    pub sha256: String,
+    /// Exact byte length.
+    pub bytes: u64,
+}
+
 /// A local model the operator can point the composer at. Weights are never
 /// shipped with DeviceLab; the manifest records what to verify if installed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -808,10 +832,17 @@ pub struct ModelEntry {
     pub quantization: String,
     pub context_tokens: u32,
     pub license: String,
+    /// Where the licence can be read; required in practice for terms that are
+    /// not Apache-2.0.
+    #[serde(default)]
+    pub license_url: Option<String>,
     pub languages: Vec<String>,
     /// Pinned SHA-256, or `null` until an operator records a hash they trust.
     pub sha256: Option<String>,
     pub bytes: Option<u64>,
+    /// Downloadable copy. `None` means the model is installed manually.
+    #[serde(default)]
+    pub source: Option<ModelSource>,
     pub notes: String,
 }
 
@@ -844,6 +875,13 @@ impl ModelManifest {
                     model.id
                 )));
             }
+            if model.context_tokens == 0 {
+                return Err(AiError::Manifest(format!(
+                    "model '{}' has no context size",
+                    model.id
+                )));
+            }
+            models::validate_file_name(&model.file)?;
             if let Some(hash) = &model.sha256
                 && (hash.len() != 64
                     || !hash.chars().all(|character| character.is_ascii_hexdigit()))
@@ -852,6 +890,45 @@ impl ModelManifest {
                     "model '{}' has a malformed SHA-256",
                     model.id
                 )));
+            }
+            if let Some(source) = &model.source {
+                if !source.url.starts_with("https://") {
+                    return Err(AiError::Manifest(format!(
+                        "model '{}' has a non-HTTPS download URL",
+                        model.id
+                    )));
+                }
+                if source.sha256.len() != 64
+                    || !source
+                        .sha256
+                        .chars()
+                        .all(|character| character.is_ascii_hexdigit())
+                {
+                    return Err(AiError::Manifest(format!(
+                        "model '{}' source has a malformed SHA-256",
+                        model.id
+                    )));
+                }
+                if source.bytes == 0 {
+                    return Err(AiError::Manifest(format!(
+                        "model '{}' source has no byte length",
+                        model.id
+                    )));
+                }
+                let entry_sha = model.sha256.as_deref().ok_or_else(|| {
+                    AiError::Manifest(format!(
+                        "model '{}' has a source but no pinned SHA-256",
+                        model.id
+                    ))
+                })?;
+                if !entry_sha.eq_ignore_ascii_case(&source.sha256)
+                    || model.bytes != Some(source.bytes)
+                {
+                    return Err(AiError::Manifest(format!(
+                        "model '{}' source pins disagree with its own pins",
+                        model.id
+                    )));
+                }
             }
         }
         Ok(manifest)
@@ -1123,7 +1200,17 @@ mod tests {
     fn manifest_parses_and_rejects_duplicates_and_bad_hashes() {
         let manifest = ModelManifest::embedded().expect("embedded manifest");
         assert!(!manifest.models.is_empty());
-        assert!(manifest.get("qwen2.5-3b-instruct-q4_k_m").is_some());
+        let default = manifest
+            .get("qwen2.5-1.5b-instruct-q4_k_m")
+            .expect("default model");
+        assert_eq!(default.license, "Apache-2.0");
+        assert!(default.source.is_some(), "default model must be pullable");
+        let larger = manifest
+            .get("qwen2.5-3b-instruct-q4_k_m")
+            .expect("3B model");
+        assert!(larger.source.is_some());
+        assert!(!requires_license_acceptance(default));
+        assert!(requires_license_acceptance(larger));
 
         let duplicate = r#"{"schema":1,"updated":"2026-12-07","models":[
             {"id":"a","file":"a.gguf","parameters":"3B","quantization":"Q4","context_tokens":4096,"license":"Apache-2.0","languages":["en"],"sha256":null,"bytes":null,"notes":""},
@@ -1135,6 +1222,21 @@ mod tests {
             {"id":"a","file":"a.gguf","parameters":"3B","quantization":"Q4","context_tokens":4096,"license":"Apache-2.0","languages":["en"],"sha256":"nope","bytes":null,"notes":""}
         ]}"#;
         assert!(ModelManifest::parse(bad_hash).is_err());
+
+        let unsafe_name = r#"{"schema":2,"updated":"2026-12-07","models":[
+            {"id":"a","file":"../a.gguf","parameters":"3B","quantization":"Q4","context_tokens":4096,"license":"Apache-2.0","languages":["en"],"sha256":null,"bytes":null,"notes":""}
+        ]}"#;
+        assert!(ModelManifest::parse(unsafe_name).is_err());
+
+        let plain_http = r#"{"schema":2,"updated":"2026-12-07","models":[
+            {"id":"a","file":"a.gguf","parameters":"3B","quantization":"Q4","context_tokens":4096,"license":"Apache-2.0","languages":["en"],"sha256":"0000000000000000000000000000000000000000000000000000000000000000","bytes":1,"source":{"url":"http://example.com/a.gguf","sha256":"0000000000000000000000000000000000000000000000000000000000000000","bytes":1},"notes":""}
+        ]}"#;
+        assert!(ModelManifest::parse(plain_http).is_err());
+
+        let disagreeing_source = r#"{"schema":2,"updated":"2026-12-07","models":[
+            {"id":"a","file":"a.gguf","parameters":"3B","quantization":"Q4","context_tokens":4096,"license":"Apache-2.0","languages":["en"],"sha256":"0000000000000000000000000000000000000000000000000000000000000000","bytes":1,"source":{"url":"https://example.com/a.gguf","sha256":"1111111111111111111111111111111111111111111111111111111111111111","bytes":1},"notes":""}
+        ]}"#;
+        assert!(ModelManifest::parse(disagreeing_source).is_err());
     }
 
     #[test]
@@ -1152,9 +1254,11 @@ mod tests {
             quantization: "none".to_owned(),
             context_tokens: 1,
             license: "test".to_owned(),
+            license_url: None,
             languages: vec![],
             sha256: Some(sha256.clone()),
             bytes: Some(bytes),
+            source: None,
             notes: String::new(),
         };
         let verification = verify_model(&path, &entry).unwrap();

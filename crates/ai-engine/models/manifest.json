@@ -1,19 +1,7 @@
 {
-  "schema": 1,
-  "updated": "2026-12-07",
+  "schema": 2,
+  "updated": "2026-12-08",
   "models": [
-    {
-      "id": "qwen2.5-3b-instruct-q4_k_m",
-      "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
-      "parameters": "3B",
-      "quantization": "Q4_K_M",
-      "context_tokens": 32768,
-      "license": "Apache-2.0",
-      "languages": ["en", "ar", "zh", "fr", "de", "es", "ja", "ko", "ru"],
-      "sha256": null,
-      "bytes": null,
-      "notes": "Default recommendation for a 4 GB laptop. Weights are downloaded by the operator from the publisher, never shipped with DeviceLab. Hash is null until an operator pins a file they trust."
-    },
     {
       "id": "qwen2.5-1.5b-instruct-q4_k_m",
       "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
@@ -21,22 +9,33 @@
       "quantization": "Q4_K_M",
       "context_tokens": 32768,
       "license": "Apache-2.0",
-      "languages": ["en", "ar", "zh", "fr", "de", "es"],
-      "sha256": null,
-      "bytes": null,
-      "notes": "Low-memory fallback for 2 GB hosts. Lower prose quality; validation rules still apply."
+      "languages": ["en", "ar", "zh", "fr", "de", "es", "ja", "ko", "ru"],
+      "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+      "bytes": 1117320736,
+      "source": {
+        "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+        "bytes": 1117320736
+      },
+      "notes": "Default recommendation for a 4 GB host. Apache-2.0 weights, downloaded from the publisher and verified against the pinned SHA-256 before use."
     },
     {
-      "id": "gemma-2-2b-it-q4_k_m",
-      "file": "gemma-2-2b-it-q4_k_m.gguf",
-      "parameters": "2B",
+      "id": "qwen2.5-3b-instruct-q4_k_m",
+      "file": "qwen2.5-3b-instruct-q4_k_m.gguf",
+      "parameters": "3B",
       "quantization": "Q4_K_M",
-      "context_tokens": 8192,
-      "license": "Gemma Terms of Use",
-      "languages": ["en", "ar", "fr", "de", "es"],
-      "sha256": null,
-      "bytes": null,
-      "notes": "Optional alternative. Its licence is not Apache-2.0, so it is never bundled or downloaded automatically."
+      "context_tokens": 32768,
+      "license": "Qwen Research License",
+      "license_url": "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/blob/main/LICENSE",
+      "languages": ["en", "ar", "zh", "fr", "de", "es", "ja", "ko", "ru"],
+      "sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+      "bytes": 2104932768,
+      "source": {
+        "url": "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+        "sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+        "bytes": 2104932768
+      },
+      "notes": "Higher prose quality for 6 GB hosts. The Qwen Research License is not Apache-2.0; `devicelab ai pull` refuses it unless --accept-license is given."
     }
   ]
 }

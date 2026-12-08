@@ -9,15 +9,21 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+chrono.workspace = true
+devicelab-downloader.workspace = true
 ed25519-dalek.workspace = true
+flate2.workspace = true
+reqwest.workspace = true
 semver.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+tar.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true
