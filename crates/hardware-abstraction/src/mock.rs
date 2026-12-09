@@ -146,8 +146,14 @@ impl HardwareProvider for MockProvider {
         };
         Ok(MemoryInfo {
             total_bytes: total,
+            // The simulator reports no decoded per-slot modules: a fixture
+            // module would be indistinguishable from a measured one.
             modules: Vec::new(),
             channels: Some(2),
+            error_correction: Some(MemoryErrorCorrection::None),
+            slots_total: None,
+            slots_populated: None,
+            modules_source: None,
         })
     }
 
@@ -172,6 +178,11 @@ impl HardwareProvider for MockProvider {
                 media_errors: Some(0),
                 wear_percent_used: wear,
                 reallocated_sectors: Some(0),
+                error_log_entries: Some(0),
+                available_spare_percent: Some(100.0),
+                critical_warning_raw: Some(0),
+                data_units_written: Some(12_345),
+                data_units_read: Some(76_543),
                 source: "simulation".into(),
             }),
         }])
@@ -240,6 +251,13 @@ impl HardwareProvider for MockProvider {
                 refresh_hz: Some(60.0),
                 hdr: false,
                 name: Some("SimPhone panel".into()),
+                refresh_min_hz: Some(60.0),
+                refresh_max_hz: Some(120.0),
+                preferred_refresh_hz: Some(120.0),
+                color_depth_bpc: Some(8),
+                physical_width_mm: Some(68),
+                physical_height_mm: Some(149),
+                panel_manufactured_year: Some(2021),
             },
             _ => DisplayInfo {
                 width: 1920,
@@ -247,6 +265,13 @@ impl HardwareProvider for MockProvider {
                 refresh_hz: Some(60.0),
                 hdr: false,
                 name: Some("SimPanel".into()),
+                refresh_min_hz: Some(48.0),
+                refresh_max_hz: Some(60.0),
+                preferred_refresh_hz: Some(60.0),
+                color_depth_bpc: Some(8),
+                physical_width_mm: Some(302),
+                physical_height_mm: Some(189),
+                panel_manufactured_year: Some(2023),
             },
         }))
     }
@@ -322,6 +347,28 @@ impl HardwareProvider for MockProvider {
                 })
             })
             .collect())
+    }
+
+    fn fans(&self) -> Result<Vec<FanReading>, HalError> {
+        // A desktop tower keeps its fans exposed; the phone profile models a
+        // passively cooled device, where an error (not a zero) is honest.
+        if self.profile == MockProfile::WornPhone {
+            return Err(HalError::unsupported("fan sensors (passively cooled)"));
+        }
+        let rpm = match self.profile {
+            MockProfile::ThrottlingLaptop => 0,
+            _ => 2_400 + u32::from(self.profile as u8) * 50,
+        };
+        Ok(vec![
+            FanReading {
+                sensor: "cpu_fan".into(),
+                rpm,
+            },
+            FanReading {
+                sensor: "gpu_fan".into(),
+                rpm: rpm.saturating_sub(300),
+            },
+        ])
     }
 
     fn network(&self) -> Result<Vec<NetworkInterface>, HalError> {
@@ -425,6 +472,22 @@ mod tests {
         assert!(phone.memory_errors().is_err());
         let desktop = MockProvider::new(MockProfile::Desktop);
         assert_eq!(desktop.memory_errors().unwrap().uncorrectable, 0);
+    }
+
+    #[test]
+    fn fan_profiles_are_deterministic() {
+        for profile in MockProfile::ALL {
+            let first = MockProvider::new(profile).fans();
+            let second = MockProvider::new(profile).fans();
+            assert_eq!(first, second, "{profile:?}");
+        }
+        let throttling = MockProvider::new(MockProfile::ThrottlingLaptop)
+            .fans()
+            .unwrap();
+        assert!(
+            throttling.iter().any(|fan| fan.rpm == 0),
+            "the throttling profile models a stalled fan"
+        );
     }
 
     #[test]

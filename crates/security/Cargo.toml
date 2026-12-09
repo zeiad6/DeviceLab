@@ -9,6 +9,10 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+# Only reachable from the `not(unix)` arms, where `OpenOptionsExt` is not
+# available. Declaring it unconditionally makes Windows warn that the dependency
+# is unused, so it is target-specific.
+[target.'cfg(not(unix))'.dependencies]
 thiserror.workspace = true
 
 [lints]

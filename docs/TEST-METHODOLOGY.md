@@ -187,6 +187,27 @@ recommended next check.
 - Display pixel defects, touch, brightness uniformity.
 - Audio loopback, camera, ports, sensors, GNSS/cellular.
 - Battery discharge curve and power draw.
-- Any physical inspection.
 
 Absence of these tests is reflected in coverage, not hidden.
+
+## Physical inspection is operator data, never software data
+
+The `physical.inspection` test exists so a technician's checklist can ride
+alongside the automated results. The separation is strict:
+
+- Every measurement it produces carries `source = "operator-entered"`.
+- It has no hardware provider access at all, so it cannot observe anything.
+- Without `--inspection <file>` the test reports `NOT_AVAILABLE` with
+  "no physical inspection was recorded" — it does not guess from hardware.
+- An empty or fully uninspected checklist reports zero coverage, not a pass.
+- Verdicts come only from recorded findings: `liquid_evidence` and `missing`
+  fail, `damaged` warns, `intact` and `minor_wear` pass, and `uncertain`
+  is inconclusive — never a pass.
+- Areas absent from the checklist are reported as not inspected, never intact.
+- Parsing is strict: an unknown area, a duplicate area, an unknown finding or
+  non-object JSON is refused rather than dropped, so an operator typo cannot
+  silently widen coverage.
+
+The area and finding vocabularies are closed (`InspectionArea::ALL`, and the
+seven findings) so a checklist written today still means the same thing years
+from now, and a report can be audited against what a person actually recorded.

@@ -143,8 +143,12 @@
     "not-tested": "·",
   };
 
+  function safeClassToken(value) {
+    return String(value || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 48);
+  }
+
   function statusSlug(status) {
-    return String(status || "NOT_TESTED").toLowerCase().replace(/_/g, "-");
+    return safeClassToken(String(status || "NOT_TESTED").replaceAll("_", "-")) || "not-tested";
   }
 
   function statusLabel(status) {
@@ -154,10 +158,12 @@
 
   function chip(status, extra = "", hint = "") {
     const slug = statusSlug(status);
+    const safeExtra = safeClassToken(extra);
     const title = hint ? ` title="${attr(hint)}"` : "";
-    return `<span class="chip ${slug} ${extra}"${title}><span class="sym" aria-hidden="true">${
-      STATUS_SYMBOL[slug] || "·"
-    }</span>${esc(statusLabel(status))}</span>`;
+    const hintText = hint ? `<span class="sr-only">${esc(hint)}</span>` : "";
+    const symbol = STATUS_SYMBOL[slug] || "·";
+    const label = esc(statusLabel(status));
+    return `<span class="chip ${slug} ${safeExtra}"${title}><span class="sym" aria-hidden="true">${symbol}</span>${label}${hintText}</span>`;
   }
 
   function lampTone(status) {
@@ -305,6 +311,8 @@
 
   function renderRail() {
     const rail = qs("#rail");
+    const restoreFocus = document.activeElement?.classList.contains("rail-btn") || false;
+    const focusedView = restoreFocus ? document.activeElement.dataset.view : null;
     rail.innerHTML = VIEWS.map(
       (view) => `<li class="rail-item"><button class="rail-btn" type="button" data-view="${view.id}"
         ${S.view === view.id ? 'aria-current="page"' : ""}>
@@ -316,6 +324,10 @@
     qsa("[data-view]", rail).forEach((button) => {
       button.addEventListener("click", () => go(button.dataset.view));
     });
+    if (restoreFocus && focusedView) {
+      const button = qsa("[data-view]", rail).find((candidate) => candidate.dataset.view === focusedView);
+      if (button) button.focus({ preventScroll: true });
+    }
   }
 
   // ---------------------------------------------------------------- routing
@@ -375,7 +387,10 @@
       toast(String(error.message || error));
     }
     bindChrome();
-    window.addEventListener("hashchange", route);
+    if (!routerBound) {
+      routerBound = true;
+      window.addEventListener("hashchange", route);
+    }
     await route();
   }
 
@@ -398,33 +413,48 @@
   async function loadLocaleIndex() {
     try {
       const locales = await api("/api/locales");
+      localeLoadError = null;
       LOCALES.length = 0;
-      locales.forEach((locale) => LOCALES.push(locale));
+      (locales || []).forEach((locale) => LOCALES.push(locale));
       const select = qs("#locale-select");
-      select.innerHTML = LOCALES.map(
-        (locale) =>
-          `<option value="${attr(locale.code)}" lang="${attr(locale.code)}">
-            ${esc(locale.native_name)} · ${esc(locale.code.toUpperCase())}
-          </option>`,
-      ).join("");
-      select.value = S.locale;
-      select.addEventListener("change", async () => {
-        await loadLocale(select.value);
-        renderRail();
-        await render();
-      });
+      if (select) {
+        const options = [];
+        for (const locale of locales || []) {
+          const code = String(locale.code || "");
+          const option = document.createElement("option");
+          option.value = code;
+          option.lang = code;
+          option.textContent = `${locale.native_name || ""} · ${code.toUpperCase()}`;
+          options.push(option);
+        }
+        select.replaceChildren(...options);
+        select.value = S.locale;
+      }
+      return true;
     } catch (error) {
-      toast(String(error.message || error));
+      localeLoadError = String(error.message || error);
+      toast(localeLoadError);
+      return false;
     }
   }
 
+  let localeRequest = 0;
+  let localeLoadError = null;
+
   async function loadLocale(code) {
+    const request = ++localeRequest;
     let payload;
     try {
       payload = await api(`/api/i18n/${encodeURIComponent(code)}`);
-    } catch {
-      payload = await api("/api/i18n/en");
+    } catch (error) {
+      if (request !== localeRequest) return false;
+      try {
+        payload = await api("/api/i18n/en");
+      } catch {
+        throw error;
+      }
     }
+    if (request !== localeRequest) return false;
     for (const key of Object.keys(MESSAGES)) delete MESSAGES[key];
     Object.assign(MESSAGES, payload.messages || {});
     S.locale = payload.code;
@@ -435,6 +465,8 @@
     if (select) select.value = S.locale;
     storeLocal("devicelab.locale", S.locale);
     applyStaticText();
+    applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+    return true;
   }
 
   function applyStaticText() {
@@ -445,24 +477,56 @@
     });
     const brandSub = qs("#brand-sub");
     if (brandSub) brandSub.textContent = t("app-tagline", "Hardware diagnostics");
+    const skip = qs(".skip");
+    if (skip) skip.textContent = t("common-skip", "Skip to content");
+    const rail = qs(".rail");
+    if (rail) rail.setAttribute("aria-label", t("nav-sections", "Sections"));
+    const languageGroup = qs(".switch");
+    if (languageGroup) languageGroup.setAttribute("aria-label", t("settings-language", "Language"));
     document.title = `${t("app-name", "DeviceLab")} — ${t("nav-console", "operator console")}`;
   }
 
+  let chromeBound = false;
+  let routerBound = false;
+  let localeListenerBound = false;
+
   function bindChrome() {
+    if (chromeBound) return;
+    chromeBound = true;
     qs("#theme-toggle").addEventListener("click", () => {
       const current = document.documentElement.dataset.theme === "light" ? "dark" : "light";
       applyTheme(current);
       storeLocal("devicelab.theme", current);
     });
+    const skip = qs(".skip");
+    if (skip) {
+      skip.addEventListener("click", (event) => {
+        event.preventDefault();
+        main().focus();
+      });
+    }
+    const select = qs("#locale-select");
+    if (select && !localeListenerBound) {
+      localeListenerBound = true;
+      select.addEventListener("change", async () => {
+        if (await loadLocale(select.value)) {
+          renderRail();
+          await render();
+        }
+      });
+    }
   }
 
   function applyTheme(theme) {
-    document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+    const current = theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = current;
     const button = qs("#theme-toggle");
     if (button) {
-      const next = theme === "light" ? "dark" : "light";
-      button.setAttribute("aria-label", `${t("settings-theme", "Theme")}: ${next}`);
-      button.title = `${t("settings-theme", "Theme")}: ${next}`;
+      const next = current === "light" ? "dark" : "light";
+      const nextLabel = t(`settings-theme-${next}`, next);
+      const label = `${t("settings-theme", "Theme")}: ${nextLabel}`;
+      button.setAttribute("aria-label", label);
+      button.title = label;
     }
   }
 
@@ -470,15 +534,69 @@
 
   let renderToken = 0;
 
+  const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])";
+
+  function captureRenderFocus() {
+    const root = main();
+    const active = document.activeElement;
+    if (!root || !active || !root.contains(active)) return null;
+    const snapshot = {
+      id: active.id || "",
+      tagName: active.tagName || "",
+      name: active.getAttribute("name") || "",
+      view: active.dataset.view || "",
+      action: active.dataset.action || "",
+      component: active.dataset.component || "",
+      status: active.dataset.status || "",
+      result: active.dataset.result || "",
+      selectionStart: null,
+      selectionEnd: null,
+      selectionDirection: "none",
+    };
+    if (typeof active.selectionStart === "number") {
+      snapshot.selectionStart = active.selectionStart;
+      snapshot.selectionEnd = active.selectionEnd;
+      snapshot.selectionDirection = active.selectionDirection || "none";
+    }
+    return snapshot;
+  }
+
+  function restoreRenderFocus(snapshot) {
+    if (!snapshot) return;
+    const root = main();
+    if (!root) return;
+    const candidates = qsa(FOCUSABLE, root).filter((node) => !node.disabled && !node.hidden);
+    let target = null;
+    if (snapshot.id) {
+      const byId = document.getElementById(snapshot.id);
+      if (byId && root.contains(byId)) target = byId;
+    }
+    const match = (key, value) => value && candidates.find((node) => node.dataset[key] === value);
+    target = target || match("result", snapshot.result) || match("component", snapshot.component);
+    target = target || match("status", snapshot.status) || match("view", snapshot.view);
+    target = target || match("action", snapshot.action);
+    if (!target && snapshot.name) target = candidates.find((node) => node.getAttribute("name") === snapshot.name);
+    if (!target && snapshot.id) target = candidates.find((node) => node.id === snapshot.id);
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (snapshot.selectionStart !== null && typeof target.setSelectionRange === "function") {
+      const length = String(target.value || "").length;
+      const start = Math.max(0, Math.min(snapshot.selectionStart, length));
+      const end = Math.max(start, Math.min(snapshot.selectionEnd === null ? start : snapshot.selectionEnd, length));
+      target.setSelectionRange(start, end, snapshot.selectionDirection || "none");
+    }
+  }
+
   async function render() {
     const token = ++renderToken;
+    const focusSnapshot = captureRenderFocus();
     main().setAttribute("aria-busy", "true");
     main().innerHTML = loadingSheet();
     let html;
     try {
       if (S.view === "overview") html = await renderOverview(token);
-      else if (S.view === "diagnostic") html = await renderDiagnostic();
-      else if (S.view === "reports") html = await renderReports();
+      else if (S.view === "diagnostic") html = await renderDiagnostic(token);
+      else if (S.view === "reports") html = await renderReports(token);
       else if (S.view === "catalogue") html = await renderCatalogue();
       else if (S.view === "benchmarks") html = await renderBenchmarks();
       else if (S.view === "languages") html = await renderLanguages();
@@ -491,6 +609,7 @@
     main().removeAttribute("aria-busy");
     hydrateMeters(main());
     bindView();
+    restoreRenderFocus(focusSnapshot);
     updatePlate();
   }
 
@@ -558,13 +677,42 @@
 
   // ---------------------------------------------------------------- overview
 
+  function renderOverviewBody(latest) {
+    if (!latest || !S.detail) {
+      return `<div class="panel reveal"><div class="panel-body">${emptyState(
+        t("dash-no-runs", "No inspection has been stored yet."),
+        t(
+          "dash-start-hint",
+          "Run an inspection with persistence enabled, then refresh this console.",
+        ),
+        "devicelab inspect --db devicelab.db",
+      )}</div></div>`;
+    }
+    return `<div class="grid-main">
+      <div class="stack">
+        ${specimenPanel(S.detail)}
+        ${componentPanel(S.detail)}
+        ${resultsPanel(S.detail, { compact: true })}
+      </div>
+      <div class="stack">
+        ${scorePanel(S.detail)}
+        ${findingsPanel(S.detail)}
+        ${inventoryPanel()}
+      </div>
+    </div>`;
+  }
+
   async function renderOverview(token) {
-    S.summary = await api("/api/summary");
+    const nextSummary = await api("/api/summary");
     if (token !== renderToken) return "";
+    S.summary = nextSummary;
     const latest = S.summary.latest_run;
     if (latest) {
       if (!S.detail || S.detailId !== latest.id) {
-        S.detail = await api(`/api/runs/${encodeURIComponent(latest.id)}`);
+        const nextDetail = await api(`/api/runs/${encodeURIComponent(latest.id)}`);
+        if (token !== renderToken) return "";
+        if (S.summary?.latest_run?.id !== latest.id) return "";
+        S.detail = nextDetail;
         S.detailId = latest.id;
       }
     } else {
@@ -574,30 +722,7 @@
     if (token !== renderToken) return "";
 
     const actions = refreshButton("overview");
-    let body;
-    if (!latest || !S.detail) {
-      body = `<div class="panel reveal"><div class="panel-body">${emptyState(
-        t("dash-no-runs", "No inspection has been stored yet."),
-        t(
-          "dash-start-hint",
-          "Run an inspection with persistence enabled, then refresh this console.",
-        ),
-        "devicelab inspect --db devicelab.db",
-      )}</div></div>`;
-    } else {
-      body = `<div class="grid-main">
-        <div class="stack">
-          ${specimenPanel(S.detail)}
-          ${componentPanel(S.detail)}
-          ${resultsPanel(S.detail, { compact: true })}
-        </div>
-        <div class="stack">
-          ${scorePanel(S.detail)}
-          ${findingsPanel(S.detail)}
-          ${inventoryPanel()}
-        </div>
-      </div>`;
-    }
+    const body = renderOverviewBody(latest);
 
     return `<div class="sheet">
       ${sheetHead(
@@ -657,14 +782,14 @@
       </div>
       <div class="panel-body">
         <div class="spec">
-          <div class="spec-col">${rows
+          <dl class="spec-col">${rows
             .slice(0, Math.ceil(rows.length / 2))
             .map(([key, value]) => field(key, value))
-            .join("")}</div>
-          <div class="spec-col">${rows
+            .join("")}</dl>
+          <dl class="spec-col">${rows
             .slice(Math.ceil(rows.length / 2))
             .map(([key, value]) => field(key, value))
-            .join("")}</div>
+            .join("")}</dl>
         </div>
         ${
           detail.aborted_reason
@@ -677,7 +802,9 @@
 
   function field(key, value, mono = false) {
     const text = isEmpty(value) ? "—" : String(value);
-    return `<div class="field"><dt>${esc(key)}</dt><dd class="${mono ? "mono" : ""}">${esc(text)}</dd></div>`;
+    return `<div class="field"><dt>${esc(key)}</dt><dd class="${mono ? "mono" : ""}"><bdi dir="${
+      mono ? "ltr" : "auto"
+    }">${esc(text)}</bdi></dd></div>`;
   }
 
   function scorePanel(detail) {
@@ -752,7 +879,7 @@
     const body = sorted.length
       ? `<ul class="findings">${sorted
           .map(
-            (finding) => `<li class="finding ${String(finding.severity || "safe").toLowerCase()}">
+            (finding) => `<li class="finding ${safeClassToken(finding.severity || "safe")}">
               <span class="severity">${esc(finding.severity || "SAFE")}</span>
               <div>
                 <p class="finding-title">${esc(pick(finding.title_en, finding.title_ar))}</p>
@@ -760,7 +887,7 @@
               </div>
               <div class="finding-refs">${(finding.test_ids || [])
                 .slice(0, 3)
-                .map((id) => `<span class="mono">${esc(id)}</span>`)
+                .map((id) => `<span class="mono"><bdi dir="ltr">${esc(id)}</bdi></span>`)
                 .join("")}</div>
             </li>`,
           )
@@ -923,7 +1050,9 @@
         const active = S.component === name ? 'aria-pressed="true"' : 'aria-pressed="false"';
         return `<g class="node ${slug}" role="button" tabindex="0" data-component="${attr(
           name,
-        )}" ${active} aria-label="${attr(componentLabel(name))}: ${attr(statusLabel(tone))}">
+        )}" ${active} aria-label="${attr(
+          `${shortComponent(name)} ${componentLabel(name)}: ${statusLabel(tone)}`,
+        )}">
           <rect x="${x}" y="${y}" width="${NODE_W}" height="${NODE_H}" rx="2"/>
           <circle class="lamp-dot" cx="${x + 9}" cy="${y + NODE_H / 2}" r="2.8"/>
           <text x="${x + NODE_W / 2 + 3}" y="${y + 15.5}">${esc(shortComponent(name))}</text>
@@ -996,8 +1125,8 @@
     let results = detail.results || [];
     if (S.component !== "ALL") results = results.filter((row) => row.component === S.component);
     if (S.status !== "ALL") results = results.filter((row) => statusSlug(row.status) === S.status);
-    if (S.query) {
-      const needle = S.query.toLowerCase();
+    if (S.query.trim()) {
+      const needle = S.query.trim().toLowerCase();
       results = results.filter(
         (row) =>
           String(row.test_id).toLowerCase().includes(needle) ||
@@ -1044,19 +1173,21 @@
 
     const body = rows.length
       ? `<div class="result-scroll"><table class="result-table">
+          <caption class="sr-only">${esc(t("sec-results", "Result ledger"))}</caption>
           <thead><tr>
             <th scope="col">${esc(t("ov-test", "Test"))}</th>
             <th scope="col">${esc(t("ov-component", "Component"))}</th>
             <th scope="col">${esc(t("ov-status", "Status"))}</th>
             <th scope="col">${esc(t("ov-confidence", "Confidence"))}</th>
-            <th scope="col" class="right">${esc(t("diag-duration", "Duration"))}</th>
+            <th scope="col" class="right">${esc(t("ov-duration", "Duration"))}</th>
             <th scope="col" class="right">${esc(t("ov-evidence-count", "Evidence"))}</th>
           </tr></thead>
           <tbody>${rows
             .map(
-              (row) => `<tr tabindex="0" role="button" data-result="${row.id}"
-                aria-label="${attr(row.test_id)} ${attr(statusLabel(row.status))}">
-                <td class="tid">${esc(row.test_id)}</td>
+              (row) => `<tr>
+                <td class="tid"><button type="button" class="result-open" data-result="${attr(row.id)}">${esc(
+                  row.test_id,
+                )}</button></td>
                 <td>${esc(componentLabel(row.component))}</td>
                 <td>${chip(row.status)}</td>
                 <td><span class="meter" aria-hidden="true"><i data-meter="${Math.round(
@@ -1064,7 +1195,7 @@
                 )}"></i></span><span class="sr-only">${Math.round(
                   (Number(row.confidence) || 0) * 100,
                 )}%</span></td>
-                <td class="num">${esc(fmtDuration(row.duration_ms))}</td>
+                <td class="num"><bdi dir="ltr">${esc(fmtDuration(row.duration_ms))}</bdi></td>
                 <td class="num">${(row.evidence || []).length}</td>
               </tr>`,
             )
@@ -1155,7 +1286,7 @@
             <p class="section-label">${esc(t("ov-result", "Result"))}</p>
             <dl class="kv-list">
               ${field(t("status-confidence", "Confidence"), `${fmtNumber((Number(result.confidence) || 0) * 100, 0)}%`)}
-              ${field(t("diag-duration", "Duration"), fmtDuration(result.duration_ms))}
+              ${field(t("ov-duration", "Duration"), fmtDuration(result.duration_ms))}
               ${field(t("ov-started", "Started"), fmtDate(result.started_at))}
               ${field(t("ov-finished", "Finished"), fmtDate(result.finished_at))}
               ${field(t("ov-error-code", "Error code"), result.error_code)}
@@ -1179,8 +1310,11 @@
     );
     root.dataset.open = "true";
     qs(".drawer-close", root).focus();
-    root.addEventListener("keydown", drawerKeys);
+    document.addEventListener("keydown", drawerKeys);
+    drawerBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const shell = qs(".shell");
+    if (shell) shell.setAttribute("inert", "");
   }
 
   function drawerKeys(event) {
@@ -1195,7 +1329,13 @@
     const focusable = qsa(
       "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
       root,
-    ).filter((node) => !node.hasAttribute("disabled"));
+    ).filter(
+      (node) =>
+        !node.hasAttribute("disabled") &&
+        !node.hidden &&
+        !node.closest("[inert], [aria-hidden='true']") &&
+        node.getClientRects().length > 0,
+    );
     if (focusable.length === 0) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
@@ -1213,51 +1353,62 @@
     if (!root) return;
     root.innerHTML = "";
     delete root.dataset.open;
-    root.removeEventListener("keydown", drawerKeys);
-    document.body.style.overflow = "";
+    document.removeEventListener("keydown", drawerKeys);
+    document.body.style.overflow = drawerBodyOverflow;
+    const shell = qs(".shell");
+    if (shell) shell.removeAttribute("inert");
     if (S.lastFocus && document.contains(S.lastFocus)) S.lastFocus.focus();
+    else main().focus();
   }
 
   // ---------------------------------------------------------------- bindings
 
+  let drawerBodyOverflow = "";
+
   function bindView() {
-    qsa("[data-view]", main()).forEach((node) =>
-      node.addEventListener("click", () => go(node.dataset.view)),
-    );
+    qsa("[data-view]", main()).forEach((node) => {
+      if (node.dataset.action) return;
+      node.addEventListener("click", () => go(node.dataset.view));
+    });
     qsa("[data-action='refresh']", main()).forEach((node) =>
       node.addEventListener("click", async () => {
         S.runsAt = 0;
         S.detailId = null;
         S.detail = null;
         S.summary = null;
+        if (S.view === "benchmarks") S.benchmarks = null;
         await render();
       }),
     );
     qsa("[data-action='retry']", main()).forEach((node) =>
-      node.addEventListener("click", () => go(node.dataset.view)),
+      node.addEventListener("click", () => {
+        void render();
+      }),
     );
 
     if (S.view === "diagnostic") {
       bindRunSelect();
-      qsa("[data-component]", main()).forEach((node) => {
-        node.addEventListener("click", () => toggleComponent(node.dataset.component));
+      qsa("[data-component]", main()).forEach((node) =>
+        node.addEventListener("click", () => toggleComponent(node.dataset.component)),
+      );
+      qsa(".topo .node[data-component]", main()).forEach((node) =>
         node.addEventListener("keydown", (event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             toggleComponent(node.dataset.component);
           }
-        });
-      });
+        }),
+      );
       qsa("[data-action='clear-component']", main()).forEach((node) =>
         node.addEventListener("click", () => {
           S.component = "ALL";
-          render();
+          void render();
         }),
       );
       qsa("[data-status]", main()).forEach((node) =>
         node.addEventListener("click", () => {
           S.status = node.dataset.status;
-          render();
+          void render();
         }),
       );
       const search = qs("#result-search", main());
@@ -1266,15 +1417,8 @@
         search.addEventListener("input", () => {
           window.clearTimeout(timer);
           timer = window.setTimeout(() => {
-            S.query = search.value.trim();
-            const active = document.activeElement === search;
-            render().then(() => {
-              const next = qs("#result-search", main());
-              if (active && next) {
-                next.focus();
-                next.setSelectionRange(next.value.length, next.value.length);
-              }
-            });
+            S.query = search.value;
+            void render();
           }, 180);
         });
       }
@@ -1284,65 +1428,59 @@
     if (S.view === "overview") bindResultRows();
 
     if (S.view === "catalogue") {
+      qsa("[data-action='clear-filter']", main()).forEach((node) =>
+        node.addEventListener("click", () => {
+          S.query = "";
+          void render();
+        }),
+      );
       const search = qs("#catalogue-search", main());
       if (search) {
         let timer = 0;
         search.addEventListener("input", () => {
           window.clearTimeout(timer);
-          timer = window.setTimeout(async () => {
-            S.query = search.value.trim();
-            const active = document.activeElement === search;
-            await render();
-            const next = qs("#catalogue-search", main());
-            if (active && next) {
-              next.focus();
-              next.setSelectionRange(next.value.length, next.value.length);
-            }
+          timer = window.setTimeout(() => {
+            S.query = search.value;
+            void render();
           }, 180);
         });
       }
     }
 
     if (S.view === "reports") bindReports();
-    if (S.view === "benchmarks") {
-      qsa("[data-action='refresh']", main()).forEach((node) =>
-        node.addEventListener("click", async () => {
-          S.benchmarks = null;
-          await render();
-        }),
-      );
-    }
   }
 
   function bindResultRows() {
-    qsa("[data-result]", main()).forEach((row) => {
-      row.addEventListener("click", () => openResult(row.dataset.result));
-      row.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          openResult(row.dataset.result);
-        }
-      });
-    });
+    qsa("[data-result]", main()).forEach((node) =>
+      node.addEventListener("click", () => openResult(node.dataset.result)),
+    );
   }
 
   function toggleComponent(name) {
     S.component = S.component === name ? "ALL" : name;
     S.status = "ALL";
-    render().then(() => {
-      const panel = qs("#results-panel", main());
-      if (panel) panel.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    });
+    render()
+      .then(() => {
+        const panel = qs("#results-panel", main());
+        if (panel) {
+          const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          panel.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+        }
+      })
+      .catch((error) => toast(error.message || String(error)));
   }
 
   // ---------------------------------------------------------------- diagnostic
 
-  async function renderDiagnostic() {
+  async function renderDiagnostic(token) {
     if (!S.runs || Date.now() - S.runsAt > 15000) {
-      S.runs = await api("/api/runs?limit=50");
+      const runs = await api("/api/runs?limit=50");
+      if (token !== renderToken) return "";
+      S.runs = runs;
       S.runsAt = Date.now();
     }
-    const target = S.runId || S.detailId || (S.runs[0] && S.runs[0].id);
+    const firstRun = S.runs[0]?.id;
+    const target = S.runId || S.detailId || firstRun;
     if (!target) {
       return `<div class="sheet">${sheetHead(
         t("nav-diagnostics", "Diagnostics"),
@@ -1355,16 +1493,23 @@
       )}</div></div></div>`;
     }
     if (S.detailId !== target || !S.detail) {
-      S.detail = await api(`/api/runs/${encodeURIComponent(target)}`);
+      const runChanged = S.detailId !== target;
+      const nextDetail = await api(`/api/runs/${encodeURIComponent(target)}`);
+      if (token !== renderToken) return "";
+      const currentTarget = S.runId || S.detailId || ((S.runs || [])[0] && S.runs[0].id);
+      if (currentTarget !== target) return "";
+      S.detail = nextDetail;
       S.detailId = target;
       S.runId = target;
-      S.component = "ALL";
-      S.status = "ALL";
-      S.query = "";
+      if (runChanged) {
+        S.component = "ALL";
+        S.status = "ALL";
+        S.query = "";
+      }
     }
     const detail = S.detail;
     if (!detail) throw new Error("the selected run could not be read");
-    const select = `<label class="sr-only" for="run-select">${t("ov-select-run", "Inspection")}</label>
+    const select = `<label class="sr-only" for="run-select">${esc(t("ov-select-run", "Inspection"))}</label>
       <select id="run-select" class="select select-wide">${(S.runs || [])
         .map(
           (run) => `<option value="${attr(run.id)}" ${run.id === detail.id ? "selected" : ""}>
@@ -1399,12 +1544,20 @@
   function reportsMiniPanel(detail) {
     const reports = detail.reports || [];
     const body = reports.length
-      ? `<table class="table-plain"><tbody>${reports
-          .map(
-            (row) => `<tr><td>${esc(row.format.toUpperCase())}</td>
-              <td class="mono small">${esc(row.sha256.slice(0, 16))}…</td></tr>`,
-          )
-          .join("")}</tbody></table>`
+      ? `<table class="table-plain">
+          <caption class="sr-only">${esc(t("nav-reports", "Reports"))}</caption>
+          <thead><tr>
+            <th scope="col">${esc(t("ov-format", "Format"))}</th>
+            <th scope="col">${esc(t("report-fingerprint", "SHA-256"))}</th>
+          </tr></thead>
+          <tbody>${reports
+            .map(
+              (row) => `<tr><td>${esc(row.format.toUpperCase())}</td>
+                <td class="mono small"><bdi dir="ltr">${esc(shortHash(row.sha256))}</bdi><span class="sr-only">${esc(
+                  row.sha256,
+                )}</span></td></tr>`,
+            )
+            .join("")}</tbody></table>`
       : `<div class="panel-body"><p class="small muted">${esc(
           t("report-none", "No report was generated for this run."),
         )}</p></div>`;
@@ -1425,9 +1578,42 @@
 
   // ---------------------------------------------------------------- reports
 
-  async function renderReports() {
+  function renderReportRows(reports) {
+    if (!reports.length) {
+      return `<tr><td colspan="5"><div class="empty"><strong>${esc(
+        t("report-none", "No report was generated for this run."),
+      )}</strong><span>${esc(
+        t("ov-reports-hint", "Generate renditions with the CLI --reports flag."),
+      )}</span><code>devicelab inspect --reports ./reports</code></div></td></tr>`;
+    }
+    return reports
+      .map(
+        (row) => `<tr>
+          <td><span class="tag copper">${esc(row.format.toUpperCase())}</span></td>
+          <td class="mono small hash-cell" title="${attr(row.sha256)}"><bdi dir="ltr">${esc(
+            shortHash(row.sha256),
+          )}</bdi><span class="sr-only">${esc(row.sha256)}</span></td>
+          <td class="mono small hash-cell" title="${attr(row.fingerprint)}"><bdi dir="ltr">${esc(
+            shortHash(row.fingerprint),
+          )}</bdi><span class="sr-only">${esc(row.fingerprint)}</span></td>
+          <td class="small dim path-cell"><bdi dir="auto">${esc(
+            row.path || t("ov-inline-payload", "in database"),
+          )}</bdi></td>
+          <td class="small">${esc(fmtDate(row.created_at))}</td>
+        </tr>`,
+      )
+      .join("");
+  }
+
+  function selectedReportRun(runs) {
+    return S.reportRun && runs.some((run) => run.id === S.reportRun) ? S.reportRun : runs[0]?.id;
+  }
+
+  async function renderReports(token) {
     if (!S.runs || Date.now() - S.runsAt > 15000) {
-      S.runs = await api("/api/runs?limit=50");
+      const nextRuns = await api("/api/runs?limit=50");
+      if (token !== renderToken) return "";
+      S.runs = nextRuns;
       S.runsAt = Date.now();
     }
     const runs = S.runs || [];
@@ -1442,39 +1628,26 @@
         "devicelab inspect --reports ./reports --db devicelab.db",
       )}</div></div></div>`;
     }
-    const selectedId = S.reportRun && runs.some((run) => run.id === S.reportRun) ? S.reportRun : runs[0].id;
-    if (S.detailId !== selectedId) {
-      S.detail = await api(`/api/runs/${encodeURIComponent(selectedId)}`);
+    const selectedId = selectedReportRun(runs);
+    if (S.detailId !== selectedId || !S.detail || S.detail.id !== selectedId) {
+      const nextDetail = await api(`/api/runs/${encodeURIComponent(selectedId)}`);
+      if (token !== renderToken) return "";
+      const currentSelection = selectedReportRun(S.runs || runs);
+      if (currentSelection !== selectedId) return "";
+      S.detail = nextDetail;
       S.detailId = selectedId;
     }
     const detail = S.detail;
+    if (!detail) throw new Error("the selected run could not be read");
     const reports = detail.reports || [];
-    const rows = reports.length
-      ? reports
-          .map(
-            (row) => `<tr>
-              <td><span class="tag copper">${esc(row.format.toUpperCase())}</span></td>
-              <td class="mono small hash-cell" title="${attr(row.sha256)}">${esc(shortHash(row.sha256))}</td>
-              <td class="mono small hash-cell" title="${attr(row.fingerprint)}">${esc(
-                shortHash(row.fingerprint),
-              )}</td>
-              <td class="small dim path-cell">${esc(row.path || t("ov-inline-payload", "in database"))}</td>
-              <td class="small">${esc(fmtDate(row.created_at))}</td>
-            </tr>`,
-          )
-          .join("")
-      : `<tr><td colspan="5"><div class="empty"><strong>${esc(
-          t("report-none", "No report was generated for this run."),
-        )}</strong><span>${esc(
-          t("ov-reports-hint", "Generate renditions with the CLI --reports flag."),
-        )}</span><code>devicelab inspect --reports ./reports</code></div></td></tr>`;
+    const rows = renderReportRows(reports);
 
     return `<div class="sheet">
       ${sheetHead(
         t("nav-reports", "Reports"),
         t("report-title", "Stored reports"),
         t("report-subtitle", "Every stored run, its renditions and the hash recorded for each file."),
-        `<label class="sr-only" for="report-run">${t("ov-select-run", "Inspection")}</label>
+        `<label class="sr-only" for="report-run">${esc(t("ov-select-run", "Inspection"))}</label>
          <select id="report-run" class="select select-wide">${runs
            .map(
              (run) => `<option value="${attr(run.id)}" ${run.id === selectedId ? "selected" : ""}>
@@ -1493,7 +1666,7 @@
             ${field(t("device-model", "Model"), [detail.device.manufacturer, detail.device.model].filter(Boolean).join(" ") || "—")}
             ${field(t("table-coverage", "Coverage"), `${fmtNumber(pct(detail.coverage), 1)}%`)}
             ${field(t("ov-grade", "Grade"), detail.assessment ? gradeLabel(detail.assessment.grade) : t("common-na", "n/a"))}
-            ${field(t("nav-reports", "Reports"), String(detail.reports.length))}
+            ${field(t("nav-reports", "Reports"), String(reports.length))}
           </dl>
         </div>
       </section>
@@ -1503,12 +1676,13 @@
         )}</h2></div>
         <div class="panel-body flush"><div class="result-scroll">
           <table class="table-plain">
+            <caption class="sr-only">${esc(t("sec-reports", "Renditions"))}</caption>
             <thead><tr>
-              <th>${esc(t("ov-format", "Format"))}</th>
-              <th>${esc(t("report-fingerprint", "SHA-256"))}</th>
-              <th>${esc(t("ov-fingerprint", "Device fingerprint"))}</th>
-              <th>${esc(t("ov-path", "Path"))}</th>
-              <th>${esc(t("report-generated", "Generated"))}</th>
+              <th scope="col">${esc(t("ov-format", "Format"))}</th>
+              <th scope="col">${esc(t("report-fingerprint", "SHA-256"))}</th>
+              <th scope="col">${esc(t("ov-fingerprint", "Device fingerprint"))}</th>
+              <th scope="col">${esc(t("ov-path", "Path"))}</th>
+              <th scope="col">${esc(t("report-generated", "Generated"))}</th>
             </tr></thead>
             <tbody>${rows}</tbody>
           </table>
@@ -1523,7 +1697,7 @@
     select.addEventListener("change", () => {
       S.reportRun = select.value;
       S.detailId = null;
-      render();
+      void render();
     });
   }
 
@@ -1532,13 +1706,15 @@
   async function renderCatalogue() {
     if (!S.definitions) S.definitions = await api("/api/definitions");
     const definitions = S.definitions || [];
-    const query = S.query.toLowerCase();
+    const query = S.query.trim().toLowerCase();
     const filtered = query
       ? definitions.filter(
           (definition) =>
-            definition.id.toLowerCase().includes(query) ||
-            definition.name_en.toLowerCase().includes(query) ||
-            String(definition.component).toLowerCase().includes(query),
+            String(definition.id || "").toLowerCase().includes(query) ||
+            String(definition.name_en || "").toLowerCase().includes(query) ||
+            String(definition.name_ar || "").toLowerCase().includes(query) ||
+            String(definition.component || "").toLowerCase().includes(query) ||
+            componentLabel(definition.component).toLowerCase().includes(query),
         )
       : definitions;
     const groups = new Map();
@@ -1601,7 +1777,17 @@
       <p class="small muted list-count">${filtered.length} / ${definitions.length} ${esc(
         t("common-tests", "tests"),
       )}</p>
-      <div class="stack">${cards || emptyState(t("common-empty", "Nothing stored"), "")}</div>
+      <div class="stack">${
+        cards ||
+        `${emptyState(
+          query ? t("ov-no-results", "No result matches this filter.") : t("common-empty", "Nothing stored"),
+          query ? t("ov-no-results-hint", "Clear the filter to see every stored result.") : "",
+        )}${
+          query
+            ? `<button class="btn" type="button" data-action="clear-filter">${esc(t("common-all", "All"))}</button>`
+            : ""
+        }`
+      }</div>
     </div>`;
   }
 
@@ -1669,15 +1855,27 @@
   // ---------------------------------------------------------------- languages
 
   async function renderLanguages() {
-    if (!LOCALES.length) await loadLocaleIndex();
+    let loaded = true;
+    if (!LOCALES.length) loaded = await loadLocaleIndex();
+    if (!loaded) return errorPanel(new Error(localeLoadError || t("common-error", "The console could not read the inspection store.")), "languages");
+    if (LOCALES.length === 0) {
+      return `<div class="sheet">${sheetHead(
+        t("nav-languages", "Languages"),
+        t("settings-language", "Language"),
+        t("ov-languages-sub", "Measured coverage against the canonical key set."),
+      )}<div class="panel"><div class="panel-body">${emptyState(
+        t("common-empty", "Nothing stored"),
+        t("common-na", "n/a"),
+      )}</div></div></div>`;
+    }
     const complete = LOCALES.filter((locale) => locale.missing === 0 && (locale.unknown_keys || []).length === 0);
     const rows = [...LOCALES]
       .sort((a, b) => b.percent - a.percent || a.code.localeCompare(b.code))
       .map(
         (locale) => `<tr>
-          <td class="native" lang="${attr(locale.code)}" dir="${attr(locale.direction === "Rtl" ? "rtl" : "ltr")}">${esc(
-            locale.native_name,
-          )}</td>
+          <th scope="row" class="native" lang="${attr(locale.code)}" dir="${attr(
+            locale.direction === "Rtl" ? "rtl" : "ltr",
+          )}">${esc(locale.native_name)}</th>
           <td>${esc(locale.english_name)}</td>
           <td class="mono">${esc(locale.code)}</td>
           <td><span class="tag">${esc(locale.direction === "Rtl" ? "RTL" : "LTR")}</span></td>
@@ -1704,16 +1902,17 @@
         <span>${esc(t("languages-note", "Coverage counts every canonical key, including keys added for this console."))}</span></div>
       <section class="panel reveal"><div class="panel-body flush">
         <table class="table-plain">
+          <caption class="sr-only">${esc(t("ov-languages-sub", "Measured coverage"))}</caption>
           <thead><tr>
-            <th>${esc(t("ov-language", "Language"))}</th>
-            <th>${esc(t("ov-english-name", "English name"))}</th>
-            <th>${esc(t("ov-code", "Code"))}</th>
-            <th>${esc(t("ov-direction", "Direction"))}</th>
-            <th>${esc(t("ov-review", "Review"))}</th>
-            <th class="right">${esc(t("ov-translated", "Translated"))}</th>
-            <th>${esc(t("status-coverage", "Coverage"))}</th>
-            <th class="right">%</th>
-            <th>${esc(t("ov-unknown-keys", "Unknown keys"))}</th>
+            <th scope="col">${esc(t("ov-language", "Language"))}</th>
+            <th scope="col">${esc(t("ov-english-name", "English name"))}</th>
+            <th scope="col">${esc(t("ov-code", "Code"))}</th>
+            <th scope="col">${esc(t("ov-direction", "Direction"))}</th>
+            <th scope="col">${esc(t("ov-review", "Review"))}</th>
+            <th scope="col" class="right">${esc(t("ov-translated", "Translated"))}</th>
+            <th scope="col">${esc(t("status-coverage", "Coverage"))}</th>
+            <th scope="col" class="right">%</th>
+            <th scope="col">${esc(t("ov-unknown-keys", "Unknown keys"))}</th>
           </tr></thead>
           <tbody>${rows}</tbody>
         </table>
@@ -1738,7 +1937,7 @@
         ([label, present]) => `<tr>
           <td class="mono">${esc(label)}</td>
           <td>${chip(present ? "PASS" : "NOT_AVAILABLE")}</td>
-          <td class="small dim">${esc(present ? t("ov-present", "present") : t("ov-absent", "not on PATH"))}</td>
+          <td class="small dim">${esc(present ? t("ov-present", "present") : t("ov-absent", "not available"))}</td>
         </tr>`,
       )
       .join("");
@@ -1774,10 +1973,10 @@
           <section class="panel reveal">
             <div class="panel-head"><h2 class="panel-title">${esc(t("ov-build", "Build"))}</h2></div>
             <div class="panel-body"><dl class="kv-list">
-              ${field(t("about-title", "Product"), `${system.product} ${system.version}`, true)}
-              ${field("API", `v${system.api}`, true)}
-              ${field(t("app-developer", "Developer"), system.developer)}
-              ${field(t("about-licence", "Licence"), system.licence)}
+              ${field(t("ov-product", "Product"), `${system.product} ${system.version}`, true)}
+              ${field(t("ov-api", "API"), `v${system.api}`, true)}
+              ${field(t("ov-developer", "Developer"), system.developer)}
+              ${field(t("ov-licence", "Licence"), system.licence)}
               ${field(t("ov-os", "OS"), `${system.os} / ${system.arch}`)}
               ${field(t("ov-profile", "Profile"), system.build_profile)}
               ${field(t("ov-tests", "Tests"), fmtNumber(system.tests, 0))}
@@ -1838,8 +2037,35 @@
 
   // ---------------------------------------------------------------- start
 
-  boot().catch((error) => {
-    main().innerHTML = `<div class="sheet">${errorPanel(error, "overview")}</div>`;
+  function renderBootError(error) {
+    renderToken += 1;
+    applyTheme(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+    try {
+      renderRail();
+    } catch {
+      /* Keep a usable boot error if navigation cannot render. */
+    }
+    applyStaticText();
+    bindChrome();
+    if (!routerBound) {
+      routerBound = true;
+      window.addEventListener("hashchange", route);
+    }
+    const root = main();
+    root.removeAttribute("aria-busy");
+    root.innerHTML = `<div class="sheet">${errorPanel(error, "overview")}</div>`;
+    const retry = qs("[data-action='retry']", root);
+    if (retry) {
+      retry.addEventListener("click", async () => {
+        try {
+          await boot();
+        } catch (retryError) {
+          renderBootError(retryError);
+        }
+      });
+    }
     toast(String(error.message || error));
-  });
+  }
+
+  boot().catch((error) => renderBootError(error));
 })();

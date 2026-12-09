@@ -7,6 +7,192 @@ All notable changes to DeviceLab. The format follows
 The source is published at https://github.com/zeiad6/DeviceLab. No binary release
 has been created or signed; versions below describe repository states.
 
+## [Unreleased]
+
+### Added
+
+- Audit records for baseline verification, complete tracked-file inventory,
+  defect tracking, security threat modeling, security review and remediation.
+- `docs/security/THREAT_MODEL.md`, `docs/security/SECURITY_REVIEW.md`, and
+  `docs/security/REMEDIATION_TRACKER.md`.
+- `docs/audit/BASELINE.md`, `docs/audit/REPOSITORY_INVENTORY.md`, and
+  `docs/audit/DEFECT_REGISTER.md`.
+
+### Changed
+
+- Update `serde`, `serde_core`, and `serde_derive` in `Cargo.lock` from
+  yanked `1.0.229` to `1.0.230`; no API/dependency addition.
+- `CI`: use locked test/clippy commands, add `cargo doc --workspace --no-deps
+  --locked`, and deny rustdoc warnings.
+- Correct stale console wording and pushed/unpushed status in living docs.
+- Reconcile verified pull request checks, platform compile checks, update
+  download/install implementation, current 0.3.0 baseline, and release blockers
+  in living documentation.
+- Resolve the git/release state contradiction with
+  `docs/audit/GIT_BRANCH_AND_RELEASE_AUDIT.md`: `feat/0.3-instrument-console`
+  is merged (PR #1), PR #3 is the open audit branch, no tags, no releases.
+
+### Added (0.4 round, unreleased)
+
+- **Report publisher signature envelope** (`crates/reporting-engine/src/publisher.rs`):
+  Ed25519 over a canonical `issuer`/`report_hash`/`schema_version` claim, with
+  fail-closed verification that distinguishes `Unsigned`, `WrongKey`,
+  `KeyIdMismatch`, `SchemaMismatch`, `IssuerMismatch`, `MalformedSignature` and
+  `UnsupportedSignatureVersion`. No publisher key is pinned, so this is
+  engine-tested only. No private key material is committed.
+- **Charts from measured series only** (`crates/reporting-engine/src/charts.rs`):
+  at least two real samples of the same named quantity, no interpolation,
+  `NO_SERIES_MARKER` when no series exists, values keep round-trip precision.
+- **Signed plugin capability declarations, default-deny** (`crates/plugin-api`):
+  `filesystem.read:<relative-path>`, `network`, `process`, `measurement.read`;
+  strict parsing; omitted from signed bytes when empty so pre-0.4 manifests
+  still verify; `CapabilityPolicy` grants nothing by default. Plugin execution
+  and a sandbox remain `NOT_IMPLEMENTED` (see
+  `docs/security/PLUGIN_SANDBOX_DESIGN.md`; `wasmtime`/`wasmer`/`extism`/
+  native isolation were costed and deferred).
+- Update manifests and trust roots are now size-bounded before deserialisation
+  (`MAX_MANIFEST_BYTES`, `MAX_TRUST_BYTES`), and the downloader refuses a
+  response that declares more bytes than the pinned length before writing a
+  body byte.
+- **CLI publisher signing**: `devicelab sign-report` writes the envelope beside
+  the report and refuses a report whose fingerprint does not match;
+  `devicelab verify --publisher --publisher-key --issuer` checks authenticity in
+  addition to integrity and prints `UNSIGNED` (not authentic) when no envelope is
+  supplied. Keys are accepted as hex or as `@path`; `canonical_report_bytes()` is
+  the single source of the signed bytes, so signer and verifier cannot disagree
+  about them. No publisher key is pinned, so a build does not authenticate its
+  own reports.
+- Linux depth: per-slot SMBIOS Type 17 decoding (locator, bank, part number,
+  manufacturer, configured clock, voltage, ECC), NVMe error-log/available
+  spare/critical-warning/data-units fields, DRM refresh range and EDID panel
+  details, and hwmon `fan*_input` readings with a conservative `fans()` default.
+- Windows and macOS adapters fill the new fields as explicit `None` — those
+  interfaces are not probed today, so nothing is claimed.
+
+- **Physical inspection checklist** (`crates/diagnostic-core/src/physical.rs`,
+  `physical.inspection` built-in test, `devicelab run --inspection <file>`):
+  11 closed areas and 7 findings, strict parsing that refuses unknown/duplicate
+  areas and unknown findings, every measurement sourced `operator-entered`,
+  `NOT_AVAILABLE` when no checklist is supplied, zero-coverage on an empty
+  checklist, and verdict mappings (`liquid_evidence`/`missing` fail, `damaged`
+  warns, `intact`/`minor_wear` pass, `uncertain` inconclusive). The test has no
+  hardware access and cannot auto-detect anything.
+
+### Added (0.4 reporting and print)
+
+- The HTML report now has a real printable edition: `@media print` and `@page`
+  margins, `thead { display: table-header-group; }`, `break-inside:avoid` /
+  `page-break-inside:avoid`, a `prefers-reduced-motion` rule, table `<caption>`
+  elements and bidi-isolated identifiers (`<bdi>` + `unicode-bidi:isolate`).
+  A new test, `the_html_report_is_printable_motion_safe_and_semantic`, pins these
+  properties. A release-binary run produced HTML with 3 captions and 4 bdi
+  identifiers and a valid 6-page PDF; no visual print review is claimed.
+
+### Fixed (0.4 round)
+
+- A benchmark budget that expired before the first chunk could publish a zero
+  throughput or abort the suite; both measurement paths now guarantee at least
+  one iteration per worker, and an empty sample set is refused instead of
+  becoming a `0.0` metric.
+- Chart display rounded measured samples to one decimal, silently turning
+  78.25 into 78.2; sample values now keep their round-trip precision.
+- Publisher claim bytes are serialised canonically (sorted keys) so a valid
+  signature cannot fail for a formatting reason; the tamper test now covers
+  both the hash-binding refusal and the cryptographic refusal.
+### Withdrawn (0.4 confinement)
+
+`open_checked` / `create_new_checked` were added to `crates/security` to close the
+check-then-use window with `O_NOFOLLOW`, using only `std`. They were **withdrawn
+before release** for two reasons recorded here rather than hidden: no production
+path called them, so they were untested scaffolding with a security-shaped API;
+and their symlink test passed in the PRoot development environment while the
+same commit failed it three times on a real Linux CI runner, which means the
+control could not be verified where it would run. `SEC-13` stays open and
+`docs/security/INDEPENDENT_SECURITY_REVIEW.md` records why. The extraction-path
+symlink refusal (`SEC-04`) remains, because it is exercised end to end.
+
+### Added (0.4 hardware coverage)
+
+- `docs/HARDWARE_COVERAGE.md` — the field-by-field matrix the compatibility
+  document was missing: every Linux field, the interface it is read from, its
+  verification level, and the caveat that keeps the number honest (a declared
+  EDID refresh range is a capability statement, not a measurement; a 0 RPM fan
+  is not a fault; VRAM, HDR and NVMe vendor attributes are not read at all). The
+  permission reality is recorded from the actual host: DMI absent, and
+  `/sys/block`, DRM, hwmon, EDAC, power_supply, asound and net denied with
+  `os error 13`, against `/proc/cpuinfo`, `/proc/meminfo`, thermal and cpufreq
+  readable. Windows and macOS rows state that the fields added in 0.4 are
+  explicit `None` there, and the Android/iOS/boot rows stay `NOT_IMPLEMENTED`.
+
+### Added (0.4 traceability)
+
+- `docs/REQUIREMENTS_TRACEABILITY.md` extended with rows `R21`-`R30` covering
+  report publisher signing, measured-series charts, plugin capability
+  declarations, the physical inspection checklist, bounded inputs, benchmark
+  honesty, extraction destination confinement, the security documentation set,
+  the git/release audit and the dependency position. Rows `N3`-`N6` updated to
+  the current state (capabilities now exist but execution does not; the security
+  review is internal with 9 fixed and 11 open findings; the trust-root procedure
+  is written but unexercised). Two verdicts are now stated separately:
+  the existing product verdict `APPROVED WITH DOCUMENTED LIMITATIONS` and the PR
+  verdict `READY FOR REVIEW`.
+
+### Added (0.4 documentation)
+
+- `docs/security/INDEPENDENT_SECURITY_REVIEW.md` — internal deep review with a
+  numbered finding register (`SEC-01`..`SEC-20`), each finding mapped to a file,
+  a severity, a status and the external resource an open one needs. Explicitly
+  not a penetration test, third-party audit or certification.
+- `docs/security/UPDATE_TRUST_ROOT_PROCEDURE.md` — the owner procedure for
+  offline Ed25519 generation, pinning the public half in `trust.json`, offline
+  backup, `RELEASE_SIGNING_KEY` as a protected secret, rotation/revocation, and
+  the pre-release checklist. No step of it has been run and no key was created.
+- `docs/THIRD_PARTY_LICENSE_REVIEW.md` — 31 direct dependencies and 324 total
+  lockfile packages inventoried with declared licences, the `ring`/OpenSSL-derived
+  and brand-font items flagged for a human, and the explicit statement that this
+  is not legal advice.
+- `docs/UPDATE_SYSTEM.md` now documents the destination-symlink refusal and
+  corrects the entry ceiling from the wrong 4,096 to the actual 10,000
+  (`MAX_ENTRIES`), which never matched the code.
+
+- **Archive extraction followed a pre-existing symlink.** An attacker with
+  write access to `versions/` could place a symlink and have the updater write
+  through it, outside the install root. The archive itself has never been able
+  to carry links (each entry is refused), but the destination was not checked.
+  Every destination component that already exists on disk is now inspected and
+  the whole archive is refused when one is a symlink. Reproduced by a test that
+  seeds a symlink, extracts a same-named file and asserts the link target is
+  untouched; the fix keeps all 35 update-engine tests passing.
+
+- **A loopback port reservation was a time-of-check/time-of-use race.**
+  `free_port()` returned a number and released the socket immediately, so
+  another process could claim the port before `llama-server` bound it; on CI
+  that surfaced as `a_reserved_port_is_usable` failing with "port was not
+  actually free". The reservation now holds the listener until the child has
+  been handed the port, and the test asserts the port stays reserved while held
+  and is released afterwards. Verified over 12 consecutive runs.
+- `CI` package verification no longer uses `grep -q` in `pipefail` producer
+  pipelines; full output is read while matching output is sent to `/dev/null`.
+  This avoids `SIGPIPE` from `dpkg-deb`, `rpm`, and `tar`.
+
+### Fixed
+
+- Put `#[must_use]` on `parse_asound_cards`, not inside its rustdoc; `cargo
+  doc` is now clean.
+- Console rendering: prevent duplicate renders/requests; restore focus, search
+  value/caret and keyboard state; reject stale async responses; make skip link,
+  retry, languages, boot recovery, locale rendering, Arabic query matching,
+  duration labels, About labels, and actual-vs-estimated wording correct.
+- Console accessibility: real table + result-button semantics; `dl`; `scope`;
+  captions; `<bdi>`; safe class tokens; `inert` + restored modal focus;
+  reduced-motion scrolling; print; localized labels; contrast-safe tokens.
+- API: reject invalid `Host`; require valid `Origin` when present; restrict to
+  loopback + bound-address hosts; restrict `Origin` to server origins.
+- CSV: neutralise leading spreadsheet formula triggers (`=`, `+`, `-`, `@`,
+  tab, CR, whitespace variants) while preserving ordinary numeric negatives.
+- Brand/UI screenshot capture routes corrected; Benchmarks + Diagnostic captures
+  added; screenshots regenerated; `UI_AUDIT` rewritten from verified checks.
+
 ## [0.3.0] — 2026-12-08
 
 ### Added

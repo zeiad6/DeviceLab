@@ -99,8 +99,14 @@ and SHA-256 and refuses a non-HTTPS base URL or an archive from another version.
 plain relative paths. It refuses:
 
 - absolute paths and `..` traversal;
-- symlinks, hard links and device/fifo entries;
-- more than 4,096 entries or more than 512 MiB of expanded content;
+- symlinks, hard links and device/fifo entries **inside the archive**;
+- a destination path that passes through a **pre-existing** symlink in the
+  install directory, so an archive cannot be made to write outside the install
+  root through a link placed there earlier (this check was added on 2026-12-09;
+  before it, only in-archive links were refused);
+- more than 10,000 entries (`MAX_ENTRIES`) or more than 512 MiB of expanded
+  content (`EXTRACT_LIMIT`) — an earlier revision of this file said 4,096
+  entries, which never matched the code;
 - an archive without a `devicelab` file at the root.
 
 The release tarball from `scripts/package/package-linux.sh` follows this

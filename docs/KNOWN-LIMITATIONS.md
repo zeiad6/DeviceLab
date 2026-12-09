@@ -11,8 +11,8 @@ listed as fixed unless a command or test in this repository exercised it.
    aarch64 container. Windows and macOS providers now exist and pass fixture
    tests, but have never run on real hardware; Android and iOS have no adapter.
 2. **The console is a local HTML dashboard served by axum, not a desktop app.**
-   Tauri/Slint was considered and deferred; the UI is one embedded HTML file and
-   requires a browser.
+   Tauri/Slint was considered and deferred; the UI consists of embedded
+   `index.html`, `app.css` and `app.js`, and requires a browser.
 3. **No bootable USB image.** No Debian Live build, no kernel packaging, no
    Secure Boot handling.
 4. **No mobile apps** and no Host Inspector.
@@ -58,7 +58,14 @@ listed as fixed unless a command or test in this repository exercised it.
 14. **Display tests are identification only.** No pixel, uniformity, flicker,
     touch or burn-in tests.
 15. **No camera, sensor, GNSS, cellular or port loopback tests.**
-16. **No physical inspection module.**
+16. **Physical inspection is recorded, not measured.** The
+    `physical.inspection` test reports what a technician entered via
+    `--inspection <file>`; it has no hardware access and reports
+    `NOT_AVAILABLE` when no checklist was supplied. It carries no reference
+    severity model: `liquid_evidence` and `missing` fail, `damaged` warns,
+    `intact` and `minor_wear` pass, and `uncertain` is inconclusive. Those
+    mappings are engineering defaults, not a calibrated pre-purchase standard,
+    and the area vocabulary is closed at 11 areas.
 17. **No pre-purchase identity/tamper comparison.** Identity is collected, but no
     manufacturer database or reference profile comparison exists.
 18. **No reference benchmark database content.** Tables exist; data does not.
@@ -83,11 +90,11 @@ listed as fixed unless a command or test in this repository exercised it.
     `Phone`.** It does not use Android APIs, and sandbox denials are frequent.
 25. **No x86_64 build was produced on this host.** The source is portable and CI
     builds the target, but the recorded runs are aarch64.
-26. **Cross-compilation was not verified here.** `cargo check --target
-    x86_64-pc-windows-msvc` fails in the `ring` build on this host. CI compiled
-    the workspace on `windows-latest` and `macos-latest` for the 0.2.0-era
-    commit `89ae75d`, but the 0.3.0 adapters have not been compiled there
-    because this branch was not pushed.
+26. **Cross-compilation was not verified on this host.** `cargo check --target
+    x86_64-pc-windows-msvc` was not a successful local check. Separate remote
+    Windows, macOS and Linux compile checks on pull request #3 passed; this is
+    compilation evidence, not real-hardware verification. No local x86_64
+    package was produced on this aarch64 host.
 27. **No native Android or iOS implementation.** Android runs only through the
     Linux adapter and PRoot; iOS has no code.
 
@@ -98,12 +105,21 @@ listed as fixed unless a command or test in this repository exercised it.
     are correct only through headless Chromium. If Chromium or an
     Arabic-capable font is absent, the writer falls back and records the reason
     instead of silently claiming shaped output.
-29. **No charts in reports.** Tables and KPIs only.
+29. **Charts exist only where a measured series exists.** A chart is drawn
+    only when the report carries at least two real samples of the same named
+    quantity (thermal samples over the bounded load, repeated benchmark
+    samples, a battery capacity series over time). Nothing is interpolated,
+    smoothed or trend-fitted, a single sample gets no chart, and a report
+    without a series prints `NO_SERIES_MARKER` instead of an empty frame.
+    Displayed sample values keep their round-trip precision.
 30. **QR code encodes a local verification URI**, not a cloud lookup. No online
     verification service exists.
 31. **Fingerprint is integrity, not authenticity.** Anyone who rewrites the whole
-    report can recompute it. Publisher signing of reports is not implemented;
-    update manifests are.
+    report can recompute it. A publisher-signature envelope now exists at the
+    engine level (see [REPORTS.md](REPORTS.md)), but no publisher key is pinned
+    and the CLI has no signing workflow, so the practical guarantee today is
+    still integrity only. Update manifests are the signed path, and they too
+    fail closed without a pinned key.
 32. **Report language** is bilingual Arabic/English in HTML; CSV headers are
     English-only and JSON keeps Arabic/English text fields. PDF language
     coverage depends on the chosen path and installed fonts.
@@ -130,12 +146,20 @@ listed as fixed unless a command or test in this repository exercised it.
     headless Chromium run of a report containing `<script>document.title=…` kept
     the document title and never set the DOM marker. Formats other than HTML are
     unaffected.
-37. **One viewport was verified.** Captures are 1440×940. The 1080 px and 860 px
-    breakpoints were not captured, and no mobile browser was tested.
-38. **No screen-reader session, automated axe/Lighthouse run or user study.**
-    Contrast was computed from tokens; ARIA was reviewed by hand.
-39. **The console is one embedded HTML file.** This keeps the binary
-    self-contained at the cost of file-level modularity and a bundler step.
+37. **Committed screenshots are at one viewport.** Captures are 1440×940.
+    Rendered checks covered 1440, 1080, 860 and 480 px widths, but not every
+    responsive screenshot, breakpoint boundary, mobile landscape, print or
+    screen-reader condition. The 1080 px and 860 px committed breakpoints were
+    not all captured; no separate mobile-browser hardware was tested.
+38. **Automated accessibility checks are not independent certification.**
+    `@axe-core/cli` 4.14.1 scans of all seven views in dark, light and Arabic
+    found zero violations on the checked rendered states; one contrast item per
+    page remained `incomplete` for manual review. No NVDA/JAWS/VoiceOver session,
+    Lighthouse run, full contrast review or user study was run.
+39. **The console uses three embedded files.** `index.html`, `app.css` and
+    `app.js` are compiled into the binary with `include_str!`, keeping it
+    self-contained without a JavaScript runtime or bundler. File-level
+    modularity inside the HTML/CSS/JS remains limited.
 
 ## Local AI
 
@@ -187,8 +211,19 @@ listed as fixed unless a command or test in this repository exercised it.
 ## Security and updates
 
 53. **Plugins are verified but not executed.** No IPC process boundary, no
-    sandbox. The CLI only checks a manifest, API version, entrypoint hash and
-    Ed25519 signature.
+    sandbox, no native or WASM runtime. The CLI checks a manifest, API version,
+    entrypoint hash, Ed25519 signature and, since 0.4, a signed capability
+    list that defaults to granting nothing. Design and the `wasmtime`/`wasmer`/
+    `extism`/native-isolation cost comparison are in
+    [security/PLUGIN_SANDBOX_DESIGN.md](security/PLUGIN_SANDBOX_DESIGN.md).
+53a. **Report authenticity is engine- and CLI-tested but publisher-unverified.**
+    The Ed25519 report signature envelope is implemented and exercised end to
+    end from the CLI (`devicelab sign-report` + `devicelab verify --publisher
+    --publisher-key --issuer`), and the wrong-key and wrong-issuer paths were
+    run for real. No publisher key is pinned in this repository and none is
+    built in, exactly like the update trust root, so a DeviceLab build does not
+    authenticate its own reports until the owner pins a publishing key. Use a
+    different key for report publishing than for update signing.
 54. **The update trust root has no pinned production key.** `trust.json`
     contains `public_key: null`, so the official channel fails closed with exit
     2. A production key must be generated offline and pinned by the owner before
@@ -202,6 +237,17 @@ listed as fixed unless a command or test in this repository exercised it.
 58. **No fuzzing targets, no independent security audit.** The security document
     is an internal source review, not a pen test. A CycloneDX SBOM is now
     produced by the packaging script.
+58a. **The security review is internal.** `docs/security/INDEPENDENT_SECURITY_REVIEW.md`
+    records a deep internal review with file-level findings and their status. It is
+    explicitly not a penetration test, a third-party audit or a certification, and no
+    external reviewer, fuzzer or red team was involved. The register holds
+    `SEC-01`..`SEC-20`: **9 fixed and tested** (`SEC-04`-`SEC-12`) and **11 open**
+    (`SEC-01`-`SEC-03` and `SEC-13`-`SEC-20`), each open one naming the external
+    resource it needs.
+58b. **The production trust root is documented but not exercised.**
+    `docs/security/UPDATE_TRUST_ROOT_PROCEDURE.md` is the owner procedure for offline
+    key generation, pinning, backup, rotation and revocation. No step of it has been
+    run, no key has been pinned, and rotation is not covered by any test.
 59. **One unmaintained dependency is accepted.** `chrono` is unmaintained as a
     whole (RUSTSEC-2026-0543), has no maintained release and no known
     vulnerability. It stays in 0.3.0 because replacing it changes the serialized
@@ -253,18 +299,19 @@ listed as fixed unless a command or test in this repository exercised it.
 
 ## Project process
 
-74. **The 0.3.0 branch has not been observed on GitHub Actions.** The
-    workflows ran green on `main` for the 0.2.0-era commits, but this feature
-    branch was not pushed, so its results are `IMPLEMENTED_NOT_VERIFIED`. The
-    secret scan runs from a pinned `trufflehog:3.100.1` image over pull-request
-    diffs and the full history; the local full-history scan is recorded in
-    [STATUS.md](STATUS.md). All 33 workflow action references pin a full
-    commit SHA, so a tag bump is no longer the risk; the `master` SHA of
-    `dtolnay/rust-toolchain` still needs a manual refresh because Dependabot
-    cannot track a SHA ref without a version comment. `actions/checkout` stays
-    on v4.4.0: v5-v7 are majors that have not been observed on this repository,
-    and the Node 20 deprecation annotation is a warning, not a failure. The
-    bump is deferred until a run exists to verify it.
+74. **Pull request checks are verified; release publication is not.** On pushed
+    `engineering/devicelab-complete-audit`, pull request #3 has observed `CI`,
+    `Docs`, `Security`, `AI`, `SonarCloud`, Windows/macOS/Linux checks,
+    `Secret scan`, `Linux packages and SBOM`, advisory + licence checks;
+    `gh pr checks 3` returned `CHECKS_EXIT=0`. The secret scan runs from a
+    pinned `trufflehog:3.100.1` image over pull-request diffs and full history;
+    the local full-history scan is recorded in [STATUS.md](STATUS.md). All 33
+    workflow action references pin a full commit SHA; `actions/checkout` stays
+    on v4.4.0 while v5-v7 remain unobserved on this repository. Non-blocking
+    Node.js 20 deprecation annotations remain. The `master` SHA of
+    `dtolnay/rust-toolchain` still needs manual refresh because Dependabot
+    cannot track a SHA ref without a version comment. `release.yml` was not run;
+    no production key, signed release or publication is claimed.
 75. **No third-party review, no user testing, no field deployment.**
 76. **The release workflow builds and signs candidate artifacts; attaching them
     to a release is a separate human decision.** No production key exists, so the

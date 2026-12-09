@@ -356,8 +356,14 @@ fn run_for(
     let start = Instant::now();
     let mut total = 0_u64;
     let chunk_size = 20_000_u64;
-    while start.elapsed() < budget {
+    loop {
         check_cancel(cancel)?;
+        // The first iteration always runs: a sample budget that expires before
+        // a single chunk completes has not measured anything, and reporting a
+        // zero rate (or an error) for it would misdescribe the hardware.
+        if total > 0 && start.elapsed() >= budget {
+            break;
+        }
         total = total.saturating_add(chunk(chunk_size));
     }
     let elapsed = start.elapsed().as_secs_f64();
@@ -490,31 +496,45 @@ fn multi_thread_rate(
     threads: usize,
     cancel: &CancellationToken,
 ) -> Result<f64, BenchError> {
-    let counter = Arc::new(AtomicU64::new(0));
+    let iterations = Arc::new(AtomicU64::new(0));
     let start = Instant::now();
     std::thread::scope(|scope| {
         for _ in 0..threads {
-            let counter = Arc::clone(&counter);
+            let iterations = Arc::clone(&iterations);
             scope.spawn(move || {
                 let mut local = 0_u64;
                 let mut total = 0_u64;
                 let chunk = 20_000_u64;
-                while start.elapsed() < budget && !cancel.is_cancelled() {
+                loop {
+                    // Guarantee one iteration per worker, so a budget shorter
+                    // than a chunk cannot turn into an unmeasured worker.
+                    if total > 0 && (start.elapsed() >= budget || cancel.is_cancelled()) {
+                        break;
+                    }
                     local = local.wrapping_add(integer_workload(chunk));
                     total = total.saturating_add(chunk);
                 }
-                // Fold the value into the counter so the work cannot be
-                // optimised away; the count is what matters, not the value.
-                counter.fetch_add(total ^ (local & 0xff), Ordering::Relaxed);
+                // The workload's return value is black-holed so the loop cannot
+                // be optimised away. Only the iteration count is measured, so a
+                // worker that ran no iteration contributes nothing instead of
+                // publishing a zero throughput.
+                std::hint::black_box(local);
+                if total > 0 {
+                    iterations.fetch_add(total, Ordering::Relaxed);
+                }
             });
         }
     });
     check_cancel(cancel)?;
+    let counted = iterations.load(Ordering::Relaxed);
+    if counted == 0 {
+        return Err(BenchError::NoSamples);
+    }
     let elapsed = start.elapsed().as_secs_f64();
     if elapsed <= 0.0 {
         return Err(BenchError::NoSamples);
     }
-    Ok(counter.load(Ordering::Relaxed) as f64 / elapsed)
+    Ok(counted as f64 / elapsed)
 }
 
 /// Memory suite: sequential read and write bandwidth plus dependent-load
@@ -979,6 +999,37 @@ mod tests {
             "float throughput {} MFLOP/s is not physical",
             run.float_ops.stats.median
         );
+    }
+
+    #[test]
+    fn a_budget_shorter_than_a_chunk_still_measures_one_iteration() {
+        // A sample budget that expires before the first chunk completes has
+        // measured nothing. Both paths guarantee at least one iteration, so a
+        // starved or misconfigured budget can never be reported as a real zero
+        // throughput, and cannot abort the suite either.
+        let cancel = CancellationToken::new();
+        let (rate, count) =
+            run_for(Duration::ZERO, &cancel, |n| n).expect("one iteration must always run");
+        assert!(rate > 0.0, "rate {rate}");
+        assert_eq!(count, 20_000, "exactly one chunk of work");
+
+        let multi = multi_thread_rate(Duration::ZERO, 2, &cancel)
+            .expect("each worker must run one iteration");
+        assert!(multi > 0.0, "multi-thread rate {multi}");
+
+        // A realistic budget still produces a positive rate on both paths.
+        let (rate, _) = run_for(Duration::from_millis(20), &cancel, |n| n).expect("measure");
+        assert!(rate > 0.0, "rate {rate}");
+        assert!(multi_thread_rate(Duration::from_millis(20), 2, &cancel).expect("measure") > 0.0);
+    }
+
+    #[test]
+    fn an_empty_sample_set_is_refused_rather_than_zero() {
+        // The engine must not publish a metric built from no samples.
+        assert!(matches!(
+            metric("cpu.test", "Mops/s", Vec::new(), "test", true),
+            Err(BenchError::NoSamples)
+        ));
     }
 
     #[test]

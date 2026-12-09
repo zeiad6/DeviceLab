@@ -9,6 +9,10 @@ iOS/iPadOS and the boot environment are **not implemented**.
 
 "Compiles" and "fixture-tested" are not "supported".
 
+Field-by-field detail — which interface each value comes from, and the real
+permission behaviour on the validation host — is in
+[HARDWARE_COVERAGE.md](HARDWARE_COVERAGE.md).
+
 ## Platforms
 
 | Platform | Adapter | State |

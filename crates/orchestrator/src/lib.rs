@@ -29,6 +29,11 @@ pub struct RunConfig {
     pub max_parallel: usize,
     /// Abort remaining exclusive tests when any sensor exceeds this value.
     pub thermal_abort_c: f64,
+    /// Operator-entered physical inspection findings, if the caller has any.
+    ///
+    /// Defaults to `None`, which means no checklist was recorded and any test
+    /// that depends on it must report the gap rather than guess.
+    pub physical: Option<devicelab_diagnostic_core::PhysicalInspection>,
 }
 
 impl Default for RunConfig {
@@ -36,6 +41,7 @@ impl Default for RunConfig {
         Self {
             max_parallel: 4,
             thermal_abort_c: 95.0,
+            physical: None,
         }
     }
 }
@@ -172,7 +178,13 @@ impl<'a> Orchestrator<'a> {
             emit(RunEvent::TestStarted {
                 test_id: def.id.to_owned(),
             });
-            let outcome = run_one(test.as_ref(), self.provider, &cancel).await;
+            let outcome = run_one(
+                test.as_ref(),
+                self.provider,
+                self.config.physical.as_ref(),
+                &cancel,
+            )
+            .await;
             emit(RunEvent::TestFinished {
                 test_id: outcome.test_id.clone(),
                 status: outcome.status,
@@ -238,7 +250,13 @@ impl<'a> Orchestrator<'a> {
                         test_id: def.id.to_owned(),
                     });
                 }
-                let outcome = run_one(test.as_ref(), self.provider, &cancel).await;
+                let outcome = run_one(
+                    test.as_ref(),
+                    self.provider,
+                    self.config.physical.as_ref(),
+                    &cancel,
+                )
+                .await;
                 (index, outcome)
             }
         });
@@ -323,11 +341,12 @@ fn cancelled(def: &TestDefinition, code: ErrorCode) -> TestOutcome {
 async fn run_one(
     test: &dyn DiagnosticTest,
     provider: &dyn HardwareProvider,
+    physical: Option<&devicelab_diagnostic_core::PhysicalInspection>,
     cancel: &CancellationToken,
 ) -> TestOutcome {
     let def = test.definition();
     let started = Utc::now();
-    let context = TestContext { provider };
+    let context = TestContext { provider, physical };
     let timeout = Duration::from_millis(def.timeout_ms);
 
     let future = test.run(&context);
@@ -382,8 +401,35 @@ mod tests {
             .await;
         assert_eq!(summary.outcomes.len(), planned);
         assert_eq!(summary.counts(TestStatus::Fail), 0);
-        assert!((summary.coverage() - planned as f64 / known as f64).abs() < 1e-9);
+        // Coverage is executed-over-known, and `physical.inspection` runs but
+        // reports NOT_AVAILABLE when no checklist was supplied, so it lowers
+        // coverage deliberately instead of pretending to have looked.
+        let unexecuted = summary.counts(TestStatus::NotAvailable);
+        assert_eq!(unexecuted, 1, "only the checklist test should be a gap");
+        let executed = planned - unexecuted;
+        assert!((summary.coverage() - executed as f64 / known as f64).abs() < 1e-9);
         assert!(summary.aborted_reason.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_recorded_checklist_removes_the_coverage_gap() {
+        let provider = MockProvider::new(MockProfile::HealthyLaptop);
+        let plan = plan_for(MockProfile::HealthyLaptop, InspectionMode::Standard);
+        let planned = plan.tests.len();
+        let known = planned + plan.excluded.len();
+        let checklist = devicelab_diagnostic_core::PhysicalInspection::from_json(
+            r#"{"items":[{"area":"enclosure","finding":"intact"}]}"#,
+        )
+        .expect("a valid checklist");
+        let config = RunConfig {
+            physical: Some(checklist),
+            ..RunConfig::default()
+        };
+        let summary = Orchestrator::new(&provider, config)
+            .execute(plan, CancellationToken::new(), None)
+            .await;
+        assert_eq!(summary.counts(TestStatus::NotAvailable), 0);
+        assert!((summary.coverage() - planned as f64 / known as f64).abs() < 1e-9);
     }
 
     #[tokio::test]

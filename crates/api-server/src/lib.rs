@@ -239,8 +239,85 @@ pub async fn serve(state: ApiState, address: std::net::SocketAddr) -> Result<(),
         return Err(ApiError::NonLoopback(address));
     }
     let listener = tokio::net::TcpListener::bind(address).await?;
-    axum::serve(listener, router(state)).await?;
+    let app = router(state).layer(middleware::from_fn(move |request, next| async move {
+        local_request_guard(request, next, address).await
+    }));
+    axum::serve(listener, app).await?;
     Ok(())
+}
+
+async fn local_request_guard(
+    request: Request<Body>,
+    next: Next,
+    address: std::net::SocketAddr,
+) -> Response {
+    let host = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    if !host_allowed(host, address) {
+        return (StatusCode::FORBIDDEN, "invalid host").into_response();
+    }
+    if let Some(origin_value) = request.headers().get(header::ORIGIN) {
+        let origin = origin_value.to_str().unwrap_or("");
+        if !origin_allowed(origin, address) {
+            return (StatusCode::FORBIDDEN, "invalid origin").into_response();
+        }
+    }
+    next.run(request).await
+}
+
+fn host_allowed(host: &str, address: std::net::SocketAddr) -> bool {
+    let host = host.trim().to_ascii_lowercase();
+    if host.is_empty() {
+        return false;
+    }
+    let port = address.port();
+    let mut allowed = vec![
+        "127.0.0.1".to_owned(),
+        "localhost".to_owned(),
+        "[::1]".to_owned(),
+        "::1".to_owned(),
+        format!("127.0.0.1:{port}"),
+        format!("localhost:{port}"),
+        format!("[::1]:{port}"),
+        format!("::1:{port}"),
+    ];
+    let ip = address.ip().to_string();
+    if address.ip().is_ipv4() {
+        allowed.push(ip.clone());
+        allowed.push(format!("{ip}:{port}"));
+    } else {
+        let bracketed = format!("[{ip}]");
+        allowed.push(bracketed.clone());
+        allowed.push(format!("{bracketed}:{port}"));
+    }
+    allowed.iter().any(|candidate| candidate == &host)
+}
+
+fn origin_allowed(origin: &str, address: std::net::SocketAddr) -> bool {
+    let origin = origin.trim().to_ascii_lowercase();
+    let port = address.port();
+    let mut allowed = vec![
+        format!("http://127.0.0.1:{port}"),
+        format!("http://localhost:{port}"),
+        format!("http://[::1]:{port}"),
+    ];
+    if port == 80 {
+        allowed.extend([
+            "http://127.0.0.1".to_owned(),
+            "http://localhost".to_owned(),
+            "http://[::1]".to_owned(),
+        ]);
+    }
+    let ip = address.ip().to_string();
+    if address.ip().is_ipv4() {
+        allowed.push(format!("http://{ip}:{port}"));
+    } else {
+        allowed.push(format!("http://[{ip}]:{port}"));
+    }
+    allowed.iter().any(|candidate| candidate == &origin)
 }
 
 async fn security_headers(request: Request<Body>, next: Next) -> Response {
@@ -889,6 +966,45 @@ mod tests {
         }
         let message = ApiError::NonLoopback("0.0.0.0:8080".parse().unwrap()).to_string();
         assert!(message.contains("loopback-only"), "{message}");
+    }
+
+    #[test]
+    fn local_request_guard_accepts_only_loopback_hosts_and_origins() {
+        let address: std::net::SocketAddr = "127.0.0.1:7717".parse().unwrap();
+        for host in [
+            "127.0.0.1",
+            "localhost",
+            "LOCALHOST:7717",
+            "127.0.0.1:7717",
+            "[::1]:7717",
+        ] {
+            assert!(
+                host_allowed(host, address),
+                "host should be allowed: {host}"
+            );
+        }
+        for host in [
+            "evil.example",
+            "evil.example:7717",
+            "127.0.0.1:7718",
+            "localhost.evil.example",
+            "localhost.evil.example:7717",
+            "",
+        ] {
+            assert!(
+                !host_allowed(host, address),
+                "host should be rejected: {host}"
+            );
+        }
+        assert!(origin_allowed("http://127.0.0.1:7717", address));
+        assert!(origin_allowed("http://localhost:7717", address));
+        assert!(!origin_allowed("https://evil.example", address));
+        assert!(!origin_allowed(
+            "http://127.0.0.1.evil.example:7717",
+            address
+        ));
+        assert!(!origin_allowed("http://127.0.0.1:7718", address));
+        assert!(!origin_allowed("null", address));
     }
 
     #[tokio::test]

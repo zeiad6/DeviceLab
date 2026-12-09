@@ -198,6 +198,15 @@ impl MacOsProvider {
                         .and_then(leading_u32),
                     slot: json::text(item, "_name"),
                     kind: json::text(item, "dimm_type"),
+                    // SPMemoryDataType publishes no manufacturer, part number,
+                    // bank locator, configured clock or voltage for the current
+                    // probe, and no ECC state on Apple silicon. Left unstated.
+                    manufacturer: None,
+                    part_number: None,
+                    bank_locator: None,
+                    configured_mt_s: None,
+                    voltage_mv: None,
+                    ecc: None,
                 });
             }
         }
@@ -325,6 +334,12 @@ impl HardwareProvider for MacOsProvider {
             modules: self.memory_modules(),
             // DIMM channel count is not published on either architecture.
             channels: None,
+            // No memory-array structure is read on macOS, so slot totals, ECC
+            // state and the module source stay unstated.
+            error_correction: None,
+            slots_total: None,
+            slots_populated: None,
+            modules_source: None,
         })
     }
 
@@ -400,6 +415,16 @@ impl HardwareProvider for MacOsProvider {
                     // SPDisplaysDataType publishes no HDR flag; it is not
                     // claimed.
                     hdr: false,
+                    // SPDisplaysDataType publishes no EDID descriptor blocks on
+                    // either architecture, so the declared refresh range, panel
+                    // size, colour depth and panel year stay unstated.
+                    refresh_min_hz: None,
+                    refresh_max_hz: None,
+                    preferred_refresh_hz: None,
+                    color_depth_bpc: None,
+                    physical_width_mm: None,
+                    physical_height_mm: None,
+                    panel_manufactured_year: None,
                     name: json::text(monitor, "_name"),
                 }));
             }
@@ -461,6 +486,13 @@ impl HardwareProvider for MacOsProvider {
                     media_errors: None,
                     wear_percent_used: None,
                     reallocated_sectors: None,
+                    // system_profiler exposes none of the NVMe health-log
+                    // fields, so they are not claimed.
+                    error_log_entries: None,
+                    available_spare_percent: None,
+                    critical_warning_raw: None,
+                    data_units_written: None,
+                    data_units_read: None,
                     source: "system_profiler SPStorageDataType (SMART status)".to_owned(),
                 },
             });

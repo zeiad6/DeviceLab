@@ -17,13 +17,13 @@ and a local SQLite database where you ask it to.
 
 | Control | Implementation |
 |---|---|
-| Path traversal prevention | `devicelab-security::safe_join` / `safe_join_existing` (lexical + canonical check) |
+| Path traversal prevention | `devicelab-security::safe_join` / `safe_join_existing` (lexical + canonical check). Archive extraction additionally refuses a destination that passes through a pre-existing symlink. |
 | Output filename sanitisation | `sanitize_filename` |
 | Personal data reduction | `redact_serial`, `redact_mac`; CLI redacts before DB insert |
 | Input validation | strict parsers return `None`/error instead of guessing |
 | Privilege | built-in tests are read-only and require no root |
 | Download integrity | `.part` resume, pinned length and SHA-256, delete on mismatch; HTTPS required except loopback fixtures |
-| Archive extraction | no absolute paths, `..`, links or devices; entry/expanded-size caps; required `devicelab` at root |
+| Archive extraction | no absolute paths, `..`, links or devices; entry/expanded-size caps; required `devicelab` at root; a destination that passes through a pre-existing symlink is refused, so an archive cannot write through a link an attacker placed in the versions directory |
 | Update authenticity | detached Ed25519 signature verified over the exact manifest bytes before parsing; channel and `minimum_from` floors; fails closed without a pinned key |
 | Model licence gate | non-Apache weights require an explicit `--accept-license` |
 | Evidence integrity | SHA-256 per payload + hash chain |
@@ -38,13 +38,25 @@ and a local SQLite database where you ask it to.
 
 ## Known gaps
 
+- Until this revision, extraction followed a *pre-existing* symlink in the
+  destination directory: an attacker who could write to `versions/` could place
+  a link and have the archive write through it, outside the install root. The
+  archive itself has never been able to carry links — those are refused entry by
+  entry. Every destination component that already exists on disk is now checked,
+  and the whole archive is refused when one is a symlink. This is a hardening of
+  an installed-product path, not an independent audit: no external pen test has
+  been performed.
 - The database and reports are not encrypted at rest. Use OS permissions or
   full-disk encryption.
 - Plugin execution is not implemented, so there is no sandbox to review yet.
-- The update trust root has no pinned production key, so update verification
-  fails closed until the owner pins one. No downloader or installer exists.
-- Releases are not signed; do not treat a binary from an unknown source as
-  authentic. `SHA256SUMS` is a checksum, not a signature.
+- The update trust root has no pinned production key, so the official update
+  channel fails closed until the owner pins one. Signed download, verified
+  installation, rollback and history are implemented; private/self-hosted
+  channels still require an explicitly pinned key. No unsigned update is
+  accepted.
+- No production release has been published or signed; do not treat a binary
+  from an unknown source as authentic. `SHA256SUMS` is a checksum, not a
+  signature.
 - The evidence and audit chains detect silent local edits, not an attacker who
   rewrites every hash. Publisher signing is a later phase.
 - The internal security review is not an independent penetration test.

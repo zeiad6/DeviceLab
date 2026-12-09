@@ -7,12 +7,23 @@
 
 use std::fmt::Write as _;
 
+mod charts;
 mod chromium;
 mod pdf;
+mod publisher;
 mod xlsx;
 
+pub use charts::{
+    Chart, MIN_SERIES_SAMPLES, MeasurementSeries, NO_SERIES_MARKER, measurement_series,
+    render_charts, render_charts_html, render_series_chart,
+};
 pub use chromium::{chromium_available, chromium_binary};
+pub use ed25519_dalek::{SigningKey, VerifyingKey};
 pub use pdf::pdf_safe;
+pub use publisher::{
+    KEY_ID_LEN, PUBLISHER_SIGNATURE_VERSION, PublisherSignature, SIGNATURE_LEN, VERIFYING_KEY_LEN,
+    attestation, key_fingerprint, sign_report, verify_report,
+};
 
 use chrono::{DateTime, Utc};
 use devicelab_common::{
@@ -162,17 +173,27 @@ impl Report {
 /// SHA-256 over the canonical JSON of the report with `fingerprint` removed.
 #[must_use]
 pub fn compute_fingerprint(report: &Report) -> String {
+    sha256_hex(&canonical_report_bytes(report))
+}
+
+/// Canonical bytes a publisher signature covers.
+///
+/// The same bytes the fingerprint is hashed from: the report serialised
+/// canonically with its own `fingerprint` field removed. A signer and a
+/// verifier that disagree about these bytes would fail for a formatting reason
+/// instead of an authentication one, so both paths use this single function.
+#[must_use]
+pub fn canonical_report_bytes(report: &Report) -> Vec<u8> {
     let mut value = match serde_json::to_value(report) {
         Ok(value) => value,
-        Err(_) => return String::new(),
+        Err(_) => return Vec::new(),
     };
     if let Some(object) = value.as_object_mut() {
         object.remove("fingerprint");
     }
-    match canonical_json(&value) {
-        Ok(json) => sha256_hex(json.as_bytes()),
-        Err(_) => String::new(),
-    }
+    canonical_json(&value)
+        .map(|json| json.into_bytes())
+        .unwrap_or_default()
 }
 
 /// Output formats supported in this build.
@@ -223,6 +244,28 @@ impl ReportFormat {
 pub enum ReportError {
     #[error("serialisation failed: {0}")]
     Serialise(#[from] serde_json::Error),
+    /// No publisher signature was supplied. A report without a signature is
+    /// unauthenticated, never "verified without a signature".
+    #[error("report is unsigned: no publisher signature was supplied")]
+    Unsigned,
+    /// Envelope version this build does not know how to interpret.
+    #[error("unsupported publisher signature version {0}")]
+    UnsupportedSignatureVersion(u32),
+    /// Signature or key material is not the encoding this build expects.
+    #[error("malformed publisher signature: {0}")]
+    MalformedSignature(String),
+    /// The signature does not verify under the given publishing key.
+    #[error("wrong key: {0}")]
+    WrongKey(String),
+    /// The envelope names a different key fingerprint than the key offered.
+    #[error("publisher key id mismatch: expected {expected}, envelope says {found}")]
+    KeyIdMismatch { expected: String, found: String },
+    /// The envelope covers a different report schema version.
+    #[error("report schema mismatch: expected {expected}, envelope says {found}")]
+    SchemaMismatch { expected: u32, found: u32 },
+    /// The envelope names a different issuer.
+    #[error("publisher issuer mismatch: expected {expected}, envelope says {found}")]
+    IssuerMismatch { expected: String, found: String },
     #[error("IO failed: {0}")]
     Io(#[from] std::io::Error),
     #[error("PDF rendering failed: {0}")]
@@ -339,7 +382,7 @@ impl Report {
                 .collect::<String>();
             format!(
                 r#"<h2>الاختبارات المستبعدة / Excluded tests</h2>
-<table><thead><tr><th>Test</th><th>Reason</th></tr></thead><tbody>{rows}</tbody></table>"#
+<table><caption>Tests excluded from this run, with the reason each was skipped.</caption><thead><tr><th>Test</th><th>Reason</th></tr></thead><tbody>{rows}</tbody></table>"#
             )
         };
 
@@ -430,7 +473,7 @@ impl Report {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DeviceLab — {report_id}</title>
+<title>DeviceLab — <bdi>{report_id}</bdi></title>
 <style>
 :root {{
   --bg:#f7f7f5; --card:#ffffff; --ink:#161616; --muted:#666;
@@ -471,13 +514,49 @@ th {{ background:#f0f0ec; }}
 .sev-low {{ border-color:#4a4a8a; }}
 .sev-safe {{ border-color:var(--pass); }}
 footer {{ margin-top:28px; display:flex; gap:18px; align-items:center; flex-wrap:wrap; }}
+
+/* Print: drop chrome, keep ink. A report is read on paper at least as often as
+   on screen, so the printable edition is part of the contract rather than a
+   hope that the browser guesses well. */
+@media print {{
+  body {{ background:#fff; color:#000; padding:0; font-size:10.5pt; }}
+  .skip, nav, .toast, .drawer {{ display:none !important; }}
+  .card, .finding, table, section {{ break-inside:avoid; page-break-inside:avoid; }}
+  thead {{ display:table-header-group; }}
+  tr, img, svg {{ break-inside:avoid; page-break-inside:avoid; }}
+  a {{ color:#000; text-decoration:none; }}
+  .chart svg {{ max-width:100%; }}
+  footer {{ margin-top:14pt; border-top:1px solid #999; padding-top:8pt; }}
+  @page {{ margin:14mm 12mm; }}
+}}
+
+/* Motion: a report is a static document, so honour the user's preference rather
+   than animating a page they are reading. */
+@media (prefers-reduced-motion: reduce) {{
+  *, *::before, *::after {{ animation-duration:0.01ms !important; animation-iteration-count:1 !important;
+    transition-duration:0.01ms !important; scroll-behavior:auto !important; }}
+}}
+
+/* Bidi: identifiers and hashes stay isolated so an Arabic sentence containing
+   a Latin hash does not reorder the hash itself. */
+bdi, [dir=auto] {{ unicode-bidi:isolate; }}
+bdi[dir=ltr] {{ unicode-bidi:isolate; direction:ltr; }}
+[dir=rtl] table {{ direction:rtl; }}
+[dir=rtl] .kicker, [dir=rtl] footer {{ text-align:right; }}
+ .chart {{ margin:12px 0; }}
+ .chart svg {{ width:100%; height:auto; background:var(--card); border:1px solid #e3e3df; border-radius:12px; }}
+ .chart-line {{ fill:none; stroke:var(--ink); stroke-width:2; }}
+ .chart-dot {{ fill:var(--ink); }}
+ .chart-axis {{ stroke:#d8d8d2; stroke-width:1; }}
+ .chart-tick {{ font-size:10px; fill:var(--muted); }}
+ .chart-caption {{ font-size:11px; fill:var(--muted); }}
 code {{ overflow-wrap:anywhere; }}
 </style>
 </head>
 <body>
 <main>
 <h1>DeviceLab — تقرير فحص فني / Technical inspection report</h1>
-<p class="muted">Report ID <code>{report_id}</code> · {generated_at} · DeviceLab {tool_version} · schema {schema}</p>
+<p class="muted">Report ID <code><bdi>{report_id}</bdi></code> · {generated_at} · DeviceLab {tool_version} · schema {schema}</p>
 {simulation_banner}
 {provisional_banner}
 <section class="card">
@@ -492,20 +571,21 @@ code {{ overflow-wrap:anywhere; }}
   <div class="kpi"><div class="muted">PASS / FAIL / WARNING</div><div class="v">{pass}/{fail}/{warning}</div><div class="muted">NOT_TESTED {not_tested} · NOT_AVAILABLE {not_available}</div></div>
 </div>
 <h2>درجات المكونات / Component scores</h2>
-<table><thead><tr><th>Component</th><th>Status</th><th>Score</th><th>Executed</th><th>Verdicts</th><th>Confidence</th></tr></thead>
+<table><caption>Component scores: health is kept separate from coverage and confidence.</caption><thead><tr><th>Component</th><th>Status</th><th>Score</th><th>Executed</th><th>Verdicts</th><th>Confidence</th></tr></thead>
 <tbody>{component_rows}</tbody></table>
 <h2>النتائج / Findings</h2>
 {finding_cards}
 <h2>نتائج الاختبارات / Test outcomes</h2>
-<table><thead><tr><th>Test</th><th>Status</th><th>Component</th><th>Confidence</th><th>Duration (ms)</th><th>Notes</th></tr></thead>
+<table><caption>Executed tests, their verdicts and the duration each took.</caption><thead><tr><th>Test</th><th>Status</th><th>Component</th><th>Confidence</th><th>Duration (ms)</th><th>Notes</th></tr></thead>
 <tbody>{outcome_rows}</tbody></table>
+{chart_section}
 {excluded_rows}
 {notes_html}
 <section class="card">
 <h2>التحقق / Verification</h2>
 <p class="muted">Fingerprint (SHA-256 of canonical report content):</p>
-<p><code>{fingerprint}</code></p>
-<p class="muted">Evidence manifest: <code>{manifest}</code> · chain valid: {chain_valid}</p>
+<p><code><bdi>{fingerprint}</bdi></code></p>
+<p class="muted">Evidence manifest: <code><bdi>{manifest}</bdi></code> · chain valid: {chain_valid}</p>
 <div>{qr_svg}</div>
 <p class="muted">Scan the QR code, or run <code>devicelab verify &lt;report.json&gt;</code>, to confirm the file was not modified after sealing.</p>
 </section>
@@ -549,6 +629,7 @@ code {{ overflow-wrap:anywhere; }}
                 finding_cards
             },
             outcome_rows = outcome_rows,
+            chart_section = render_charts_html(self),
             excluded_rows = excluded_rows,
             notes_html = notes_html,
             fingerprint = escape_html(&self.fingerprint),
@@ -599,12 +680,33 @@ pub fn escape_html(text: &str) -> String {
 }
 
 /// Quote a CSV field when needed, doubling embedded quotes.
+///
+/// A leading `=`, `+`, `@`, tab, CR, or `-` marker can be interpreted as a
+/// formula by spreadsheet applications. Such fields are prefixed with `'`;
+/// ordinary numeric negatives remain numeric.
 #[must_use]
 pub fn csv_field(text: &str) -> String {
-    if text.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", text.replace('"', "\"\""))
+    let safe = if needs_formula_escape(text) {
+        format!("'{text}")
     } else {
         text.to_owned()
+    };
+    if safe.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", safe.replace('"', "\"\""))
+    } else {
+        safe
+    }
+}
+
+fn needs_formula_escape(text: &str) -> bool {
+    if text.starts_with('\t') || text.starts_with('\r') {
+        return true;
+    }
+    let trimmed = text.trim_start();
+    match trimmed.chars().next() {
+        Some('=' | '+' | '@') => true,
+        Some('-') => !trimmed.trim().parse::<f64>().is_ok_and(f64::is_finite),
+        _ => false,
     }
 }
 
@@ -710,6 +812,34 @@ mod tests {
         assert_eq!(first.fingerprint, second.fingerprint);
     }
 
+    /// The printable and accessible edition of a report. A report is read on
+    /// paper at least as often as on screen, so print rules, reduced motion and
+    /// table captions are part of the contract, not a hope the browser guesses.
+    #[test]
+    fn the_html_report_is_printable_motion_safe_and_semantic() {
+        let html = sample_report().render_html();
+        assert!(html.contains("@media print"), "print rules must be present");
+        assert!(
+            html.contains("prefers-reduced-motion"),
+            "motion must respect the user's preference"
+        );
+        assert!(
+            html.contains("break-inside:avoid") || html.contains("page-break-inside:avoid"),
+            "rows must not be split across a page boundary"
+        );
+        assert!(html.contains("@page"), "print margins must be declared");
+        // Every table carries a caption, so a screen reader announces what the
+        // grid is before reading its cells.
+        assert!(html.contains("<caption>"), "tables need captions");
+        // Identifiers are isolated so a Latin hash inside an Arabic sentence
+        // cannot be reordered by the bidi algorithm.
+        assert!(html.contains("<bdi>"), "identifiers must be bidi-isolated");
+        assert!(
+            html.contains("bdi[dir=ltr]"),
+            "the isolation rule must ship"
+        );
+    }
+
     #[test]
     fn html_is_rtl_and_carries_the_symbol_not_only_colour() {
         let html = sample_report().render_html();
@@ -728,6 +858,34 @@ mod tests {
         let csv = sample_report().render_csv();
         assert!(csv.starts_with("test_id,component,status"));
         assert!(csv.contains("battery.health"));
+    }
+
+    #[test]
+    fn csv_neutralises_formula_injection_without_disabling_negative_numbers() {
+        for dangerous in [
+            "=1+1",
+            "+1+1",
+            "-1+1",
+            "@SUM(1)",
+            " =HYPERLINK(\"https://evil.example\")",
+            "=cmd",
+            "\t=1",
+            "\r=1",
+            "=WEBSERVICE(\"https://evil.example\")",
+        ] {
+            let field = csv_field(dangerous);
+            let first = field.strip_prefix('"').unwrap_or(&field);
+            assert!(
+                first.starts_with('\''),
+                "formula trigger was not neutralised: {dangerous:?} -> {field:?}"
+            );
+        }
+        assert_eq!(csv_field("-1"), "-1");
+        assert_eq!(csv_field("-1.25"), "-1.25");
+        assert_eq!(csv_field("-1e3"), "-1e3");
+        assert_eq!(csv_field("plain"), "plain");
+        assert_eq!(csv_field("=1+1"), "'=1+1");
+        assert_eq!(csv_field("=1,2"), "\"'=1,2\"");
     }
 
     #[test]

@@ -425,6 +425,15 @@ impl HardwareProvider for WindowsProvider {
                         .map(|speed| speed as u32),
                     slot: text(module, "DeviceLocator"),
                     kind: memory_kind(integer_field(module, "SMBIOSMemoryType")),
+                    // Bank locator, part number, manufacturer and configured
+                    // clock need Win32_PhysicalMemory fields this probe does not
+                    // currently request. They stay `None` rather than guessed.
+                    manufacturer: None,
+                    part_number: None,
+                    bank_locator: None,
+                    configured_mt_s: None,
+                    voltage_mv: None,
+                    ecc: None,
                 })
             })
             .collect();
@@ -442,6 +451,12 @@ impl HardwareProvider for WindowsProvider {
             modules,
             // Channel count is not published by any documented class.
             channels: None,
+            // No array structure is read, so per-slot totals and ECC state are
+            // left unstated instead of inferred.
+            error_correction: None,
+            slots_total: None,
+            slots_populated: None,
+            modules_source: None,
         })
     }
 
@@ -577,6 +592,16 @@ impl HardwareProvider for WindowsProvider {
             refresh_hz: refresh_hz.map(|hz| hz as f32),
             // HDR state has no documented CIM property; it is not claimed.
             hdr: false,
+            // EDID descriptor blocks are not exposed through CIM, so the
+            // declared refresh range, panel size, colour depth and panel year
+            // stay unstated rather than derived from the current mode.
+            refresh_min_hz: None,
+            refresh_max_hz: None,
+            preferred_refresh_hz: None,
+            color_depth_bpc: None,
+            physical_width_mm: None,
+            physical_height_mm: None,
+            panel_manufactured_year: None,
             name: name.or_else(|| Some(format!("{width}x{height}"))),
         }))
     }
@@ -683,6 +708,13 @@ impl HardwareProvider for WindowsProvider {
                             .max(unsigned_field(counter, "write_errors_uncorrected")),
                         wear_percent_used: number_field(counter, "wear"),
                         reallocated_sectors: None,
+                        // Storage Reliability Counters expose none of the NVMe
+                        // log fields, so they are not claimed.
+                        error_log_entries: None,
+                        available_spare_percent: None,
+                        critical_warning_raw: None,
+                        data_units_written: None,
+                        data_units_read: None,
                         source: "Get-StorageReliabilityCounter".to_owned(),
                     },
                 })

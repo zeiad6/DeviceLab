@@ -439,6 +439,35 @@ impl Installer {
     }
 }
 
+/// Refuse a destination path that passes through an existing symlink.
+///
+/// The archive itself cannot contain links — those are rejected entry by entry —
+/// but a *pre-existing* symlink in the destination directory can redirect a
+/// `File::create`/`create_dir_all` outside the install root. Checking every
+/// component that already exists on disk closes that write-through: a component
+/// that exists and is a symlink is refused, and one that does not exist yet is
+/// created as a real directory by the walk that follows.
+fn reject_symlinked_path(target: &Path) -> Result<(), UpdateError> {
+    // The target itself, then every component above it. A component that does
+    // not exist yet cannot be a symlink, so only what is already on disk is
+    // judged, and the walk that follows creates real directories.
+    let mut cursor = Some(target);
+    while let Some(component) = cursor {
+        if fs::symlink_metadata(component)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            return Err(UpdateError::Archive(format!(
+                "destination '{}' passes through the symlink '{}'; refusing to write outside the install root",
+                target.display(),
+                component.display()
+            )));
+        }
+        cursor = component.parent();
+    }
+    Ok(())
+}
+
 fn first_bytes(hex: &str) -> &str {
     &hex[..hex.len().min(12)]
 }
@@ -497,6 +526,7 @@ pub fn extract_tar_gz_capped(archive: &Path, dest: &Path, limit: u64) -> Result<
         }
 
         let target = dest.join(&path);
+        reject_symlinked_path(&target)?;
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -851,6 +881,36 @@ mod tests {
             .expect("reinstall");
         assert!(forced.reinstalled);
         assert_eq!(fixture.installer.history().events.len(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_preexisting_symlink_cannot_redirect_an_extracted_file() {
+        // An attacker with write access to the versions directory would place a
+        // symlink and let the extractor write through it. Refuse the whole
+        // archive instead of following the link.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let dest = dir.path().join("out");
+        fs::create_dir_all(&dest).expect("dest");
+        let outside = dir.path().join("outside.txt");
+        fs::write(&outside, b"original").expect("seed");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, dest.join("devicelab")).expect("symlink");
+
+        let bytes = archive(&[("devicelab", b'0', b"payload", "")]);
+        let archive_path = dir.path().join("a.tar.gz");
+        fs::write(&archive_path, &bytes).expect("write");
+
+        let result = extract_tar_gz_capped(&archive_path, &dest, EXTRACT_LIMIT);
+        assert!(
+            result.is_err(),
+            "extraction must refuse a symlinked destination"
+        );
+        assert_eq!(
+            fs::read(&outside).expect("outside"),
+            b"original",
+            "the symlink target must not be written through"
+        );
     }
 
     #[test]

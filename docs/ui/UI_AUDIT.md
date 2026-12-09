@@ -1,125 +1,89 @@
-# UI audit
+# UI audit — DeviceLab 0.3.0
 
-Scope: the embedded operator console served by `devicelab serve`
-(`crates/api-server/ui/index.html`, one self-contained file). This is an
-internal audit with rendered evidence, not a third-party accessibility
-certification.
+Date: 2026-12-08
+Scope: embedded operator console `crates/api-server/ui/{index.html,app.css,app.js}`, served by `axum`; actual rendered Chromium checks. This is an internal audit, not independent accessibility certification or user testing.
 
 ## What the console is
 
-A read-only dashboard over a local SQLite database. It has five views —
-Dashboard (internals: `overview`), Reports, Diagnostic centre, Language and
-About — a dark/light theme switch, and a language selector. Data comes from
-eight JSON endpoints; the UI never writes to the database and never leaves the
-machine.
+A read-only local dashboard over SQLite. It has **seven views**:
 
-The visual direction is a glassmorphic "technical laboratory": layered
-translucent cards over a soft gradient, a teal accent, monospace identifiers,
-and restrained motion. The reference was the glassy-dashboard pattern on
-21st.dev; the layout, tokens and content are original to DeviceLab.
+1. `#/overview` — inspection overview, component map, result ledger, findings, inventory
+2. `#/diagnostic` — full diagnostic record, filters, evidence, reports, run selection
+3. `#/reports` — stored run report renditions, SHA-256/fingerprint, verification path
+4. `#/catalogue` — test catalogue, component grouping, filters
+5. `#/benchmarks` — real stored benchmark records, no synthetic normalization
+6. `#/languages` — 16-locale key coverage, draft/reviewed status, direction
+7. `#/about` — build, capabilities, platforms, limits, attribution
 
-## Screens captured
+Data comes from local API endpoints. The UI does not write to the database or upload data. Simulated inspections are explicitly labelled; screenshots below show rendered stored/simulated records, not real-hardware validation.
 
-Real captures from the running server, 1440×940, `deviceScaleFactor` 1. The
-capture script forces `--force-prefers-reduced-motion` and
-`--run-all-compositor-stages-before-draw`; without the second flag headless
-Chromium catches the entrance animation at partial opacity and the screenshot
-misrepresents the UI.
+**Design:** measurement-instrument console; graphite/panel surfaces; copper signal; precision mono readouts; hairline rules; restrained motion. No generic AI dashboard, invented measurements, remote assets, inline script/style, or fabricated screenshots. Three embedded files are compiled into the binary with `include_str!`; no frontend framework or bundler.
+
+## Screenshots
+
+Freshly captured from the running server, **1440×940**, `deviceScaleFactor=1`, real Chromium, `prefers-reduced-motion: reduce`, current app. `scripts/capture-ui.sh` records the reproducible capture commands. PNG existence, byte size and dimensions checked. Visual pixel inspection was not available in this environment; generated images are not claimed as manually inspected or real-hardware evidence.
 
 | File | View | Theme / locale |
 |---|---|---|
-| `dashboard-dark.png` | Dashboard | dark / en |
-| `dashboard-light.png` | Dashboard | light / en |
-| `dashboard-arabic.png` | Dashboard | dark / ar (RTL) |
-| `dashboard-french.png` | Dashboard | light / fr |
-| `dashboard-japanese.png` | Dashboard | dark / ja |
+| `dashboard-dark.png` | Overview | dark / en |
+| `dashboard-light.png` | Overview | light / en |
+| `diagnostic-dark.png` | Diagnostic | dark / en |
 | `reports-dark.png` | Reports | dark / en |
-| `catalogue-dark.png` | Diagnostic centre | dark / en |
-| `catalogue-arabic.png` | Diagnostic centre | dark / ar (RTL) |
-| `languages-dark.png` | Language | dark / en |
+| `catalogue-dark.png` | Catalogue | dark / en |
+| `catalogue-arabic.png` | Catalogue | dark / ar RTL |
+| `benchmarks-dark.png` | Benchmarks | dark / en |
+| `languages-dark.png` | Languages | dark / en |
 | `about-dark.png` | About | dark / en |
+| `dashboard-arabic.png` | Overview | dark / ar RTL |
+| `dashboard-french.png` | Overview | light / fr |
+| `dashboard-japanese.png` | Overview | dark / ja |
 
-## Colour contrast
+Reproduce with a persistent local DB and reports directory, then:
 
-Computed with the WCAG 2.x relative-luminance formula against the page
-background each token is used on. Normal text needs 4.5:1; large text and
-non-text UI need 3:1.
+```bash
+CHROME=/usr/local/bin/chromium BASE=http://127.0.0.1:7717 \
+  OUT=docs/assets/screenshots scripts/capture-ui.sh
+```
 
-| Token | Dark theme | Light theme |
-|---|---|---|
-| `--ink` on `--bg` | 17.28:1 | 15.74:1 |
-| `--muted` on `--bg` | 9.45:1 | 7.14:1 |
-| `--faint` on `--bg` | 6.26:1 | 5.02:1 |
-| `--accent` on `--bg` (links) | 13.15:1 | 4.86:1 |
-| `--accent-ink` on `--accent` (primary button) | 11.22:1 | 5.29:1 |
-| `--amber` on `--bg` (warnings) | 12.53:1 | 4.55:1 |
-| `--red` on `--bg` | 9.55:1 | 5.77:1 |
-| `--green` on `--bg` | 12.35:1 | 4.79:1 |
+## Accessibility checks actually run
 
-The light accent was `#0d7c70` in the first pass and measured **4.48:1** on
-`#eef1f4` — a real AA failure for link text, found during this audit. It is now
-`#0c766a` (4.86:1 on the page background, 5.21:1 on the raised background).
-The screenshots in this repository were re-captured after the change.
+- `node --check crates/api-server/ui/app.js`.
+- Playwright keyboard checks: skip link focus + unchanged hash/view; result button Enter; drawer Escape + focus restoration; `inert` on `.shell`; result semantics; component keydown not doubled; duplicate render prevention; one request per refresh.
+- Playwright **Arabic RTL** checks at 1440, 1080, 860, 480 px: `dir="rtl"`, no page-level horizontal overflow, no clipped page controls; narrow navigation is a horizontally scrollable strip; `scrollIntoViewIfNeeded` reaches remaining views. Arabic displayed-name query matching verified.
+- Both **dark and light**; English, Arabic, French, Japanese rendering; no unhandled console/page errors in tested runs.
+- `@axe-core/cli` **4.14.1**, `axe-core` rendered scans, all seven views in **dark + light + Arabic**, reduced-motion page loads. Current verification: **zero `violations`**; each page retains one `incomplete` `color-contrast` item requiring manual review. Re-run scans were used after contrast, semantic-table, component-name, and layout fixes.
+- Print CSS inspection: hidden drawer/toast/skip; no clipped result scroll; static table headers; visible reveal; `break-inside`. Print PDF output, screen-reader sessions, Lighthouse, user testing, full mobile landscape, and complete contrast/color review remain unverified.
+- Rust `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo fmt --all -- --check`, `cargo doc`, and `scripts/check-docs.py` results are recorded in release evidence only when the commands actually ran.
 
-Amber at 4.55:1 passes but with little headroom. If the light background is
-ever lightened, re-measure it.
+### Confirmed defects fixed in this audit
 
-## Localisation and RTL
+- duplicate render/request paths, including triple Benchmarks refresh; single retry/refresh render
+- broken skip link; localized label; current view/hash preserved; main focus
+- render-time focus loss; shared focus snapshot/restore; `renderRail` focus preservation; search value/caret/selection preservation
+- stale async Diagnostic/Reports/Overview responses; render tokens; per-run checks; no unconditional detail reset
+- locale request ordering; reapply theme/static labels; correct Duration vs Estimated time; Arabic query matching; clear-filter empty state
+- actual vs estimated duration key; correct About labels; `ov-absent` accuracy
+- `<bdi>` mixed-direction rendering; safe class tokens; table `scope`, captions, result-row semantics; full-hash accessible content
+- modal `inert`, document Escape/Tab, focus filtering/restoration, native button keydown duplication
+- reduced-motion `scrollIntoView`
+- print clipping/overlays; `Languages` error/empty/retry; boot error Retry and listener idempotence
+- contrast failures; `dlitem`; `label-content-name-mismatch`
 
-- 16 locales in the selector, with native names and direction metadata from the
-  API. All 16 carry the full 180-key set; English and Arabic are marked
-  reviewed and the other 14 as draft until a native speaker signs off.
-- Arabic switches `dir="rtl"` and `lang="ar"`; the layout mirrors because it
-  uses logical properties (`inset-inline-start`, `margin-inline-start`,
-  `border-start-start-radius`). Uppercase tracking is disabled in RTL, where it
-  looks like broken spacing.
-- Numeric and date output is wrapped in `<bdi>` so a value cannot reorder the
-  surrounding sentence in RTL.
-- Table headers, navigation, view subtitles, report labels and the language
-  and theme controls are localised. Hardware identifiers and format names stay
-  in English by design.
+### Still documented limitations
 
-## Keyboard and semantics
+- No NVDA/JAWS/VoiceOver session; no independent WCAG conformance claim.
+- Axe `incomplete` contrast checks require manual rendered review; other inaccessible/unreviewed paths remain.
+- Narrow mobile is checked but is not the primary console target; no complete mobile/tablet screenshot matrix or landscape print review.
+- 16 locales have key coverage infrastructure; only English/Arabic reviewed; 14 drafts await native-speaker review. Added console keys have English + Arabic reviewed insertions; other locales rely on documented English fallback.
+- No claim that freshly generated PDF reports were visually reviewed; console screenshots are not report-PDF screenshots.
+- Console has no authentication, loopback only; no remote/LAN exposure.
 
-| Check | State |
-|---|---|
-| Visible focus ring on every interactive element | `:focus-visible` 2 px accent, 2 px offset |
-| Navigation exposes the current page | `aria-current="page"` updated on view change |
-| Theme button announces its action | `aria-label` states the theme it switches to |
-| Toasts are announced | `role="alert"` |
-| Decorative icons hidden from assistive tech | `aria-hidden="true"` on marks, sparks, check glyph |
-| Primary navigation labelled | `aria-label="Primary"` |
-| Language selector labelled | `aria-label="Language"` |
-| Reduced motion respected | all transitions disabled under `prefers-reduced-motion: reduce`, including the entrance animation |
-| Content reflows | breakpoints at 1080 px and 860 px; the sidebar becomes a horizontal bar |
-| No motion-only meaning | status is carried by text and colour, not animation |
+## Semantic / RTL details
 
-## What was not verified
-
-- **No screen-reader session.** NVDA, JAWS or VoiceOver was not run on this
-  host. The ARIA above is a review, not a listening test.
-- **No automated axe/Lighthouse run.** Contrast was computed from the actual
-  tokens; structure was reviewed by hand.
-- **No interaction automation.** Screenshots prove rendering of static views,
-  not keyboard traversal or live updates. Clicking through was manual.
-- **No user testing.** No operator used the console and reported confusion or
-  delay.
-- **One viewport.** 1440×940 captures; the 1080/860 breakpoints were not
-  captured. Mobile use is not a target for this console.
-- **Partial locales.** 13 languages show English for 71.0% of strings; the
-  Language view states coverage, and the interface does not pretend otherwise.
-
-## Known design trade-offs
-
-- Glass effects use `backdrop-filter`; on very low-end GPUs this can cost
-  frames. The reduced-motion and static-gradient fallbacks keep the page usable.
-- The sidebar is fixed at 252 px. It is not collapsible; at narrow widths it
-  moves to a horizontal strip rather than becoming a drawer.
-- The console is read-only and has no authentication, so it binds to loopback
-  only. Exposing it on a LAN would require an auth layer that does not exist.
-- The console is three embedded files (`index.html`, `app.css`, `app.js`)
-  spliced in with `include_str!`. That keeps the binary self-contained and
-  avoids a bundler, at the cost of file-level modularity and a rebuild whenever
-  an asset changes. Because the CSS and JS are external files, the CSP needs no
-  `'unsafe-inline'` exemption for them; stored report HTML is served under a
-  separate `sandbox` policy.
+- Visible `:focus-visible`; current `aria-current="page"`; localized landmarks/labels; status symbols + text, not color alone.
+- Result `<tr>` retains table semantics; actual test name is a `<button>` inside the test cell; no `role="button"` on rows; `<th scope="col">`, captions, `scope="row"` where rendered; hints not hover-only.
+- `<bdi dir="ltr">` for technical values; `<bdi dir="auto">` for prose; mixed-direction number/identifier CSS isolation.
+- `dir="rtl"` / `lang="ar"`; logical CSS; mirrored select arrow; RTL `letter-spacing: normal; text-transform: none`; no forced LTR on whole sentences.
+- Full shortened hash alternatives are visible to assistive technology; paths and identifiers preserve content.
+- Reduced motion disables CSS and explicit smooth scrolling.
+- Stored HTML reports are served under separate `sandbox` CSP; console strict CSP has no `unsafe-inline`.

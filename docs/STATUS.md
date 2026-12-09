@@ -3,10 +3,13 @@
 Verified on 2026-12-08 on aarch64 Ubuntu 26.04 (PRoot on Android), Rust 1.99.1,
 Chromium headless available. Only Linux was run on hardware. Windows/macOS are
 `IMPLEMENTED_NOT_VERIFIED`; Android/iOS/boot environment are `NOT_IMPLEMENTED`.
-The `feat/0.3-instrument-console` branch has not been pushed, so statements
-about Actions cover the workflow files, not a run of this branch. The workflows
-did run on `main` for the 0.2.0-era commits (CI, Security and AI green on
-`89ae75d`); those runs predate the 0.3.0 feature commits.
+Verified starting `main` commit `9018fe8` on `origin/main`: `CI`, `Security`,
+`Docs` and `AI` are green. The verified `feat/0.3-instrument-console` branch was
+merged into `main`. Pushed `engineering/devicelab-complete-audit` pull request
+#3 has observed `CI`, `Security`, `Docs`, `AI`, `SonarCloud`, Windows/macOS/
+Linux, `Secret scan`, `Linux packages and SBOM`, advisory + licence checks;
+`gh pr checks 3` returned `CHECKS_EXIT=0`. Earlier `main` runs on `89ae75d`
+are historical `0.2.0`-era evidence, not evidence for `0.3.0`.
 
 Legend: **Done** = implemented and covered by tests that ran here.
 **Partial** = implemented with a documented limitation. **Not started** = no
@@ -21,7 +24,7 @@ code.
 | Error taxonomy `DL-E-*` | Done | 13 codes with cause, mitigation, severity, retryability |
 | Hardware Abstraction Layer | Done | trait + models + deterministic simulator (4 profiles), shared `exec` and `json` HAL |
 | Diagnostic test framework | Done | planning, modes, platform filter, durations |
-| Built-in tests | Done | 15 tests, including `cpu.frequency`, `memory.errors` and the bounded exclusive `thermal.load` |
+| Built-in tests | Done | 16 tests, including `cpu.frequency`, `memory.errors`, the bounded exclusive `thermal.load` and the operator-entered `physical.inspection` |
 | Orchestrator | Done | parallel waves, timeout, cancellation, thermal guard |
 | Benchmark engine | Done | CPU single/multi integer+float, memory copy/read/write, optional storage write; median/spread; iteration counting and 1e12 Mops / 1e10 MFLOP plausibility guards |
 | Scoring engine | Done | per-class weights, 59/79 critical caps, weakest-verdict component scores, coverage/confidence, provisional flag below 50% |
@@ -29,12 +32,13 @@ code.
 | Intelligence rules | Done | 9 deterministic rules, AR/EN findings |
 | Reporting engine | Done | JSON, HTML (RTL+QR), CSV, native PDF, Chromium PDF preference for shaped scripts, XLSX with five sheets |
 | Report fingerprint | Done | canonical-JSON SHA-256, `verify` command |
+| Report publisher signature | Partial | `sign-report` + `verify --publisher/--publisher-key/--issuer` implemented and exercised end to end with a real throwaway key (AUTHENTIC / UNSIGNED / REFUSED all observed); no publisher key pinned, so a build does not authenticate its own reports |
 | Localisation | Done | Fluent engine, 180 keys, 16 locales at 100% key coverage; EN/AR reviewed, 14 Draft pending native review |
 | Evidence-grounded AI | Partial | closed evidence package, schema validation, model-id repair, deterministic fallback; manifest pins two real GGUF files; no weights bundled |
 | Model acquisition and serving | Done | `ai pull` resumes and verifies; `ai serve` supervises `llama-server` with health deadline and kill-on-drop; 3B licence gate |
 | SQLite database | Partial | 15 tables, v1→v2 migration, run/assessment/report/audit; `users`, `benchmark_records`, `reference_profiles` and `device_components` remain unpopulated |
 | Security primitives | Done | safe join, sanitisation, redaction, audit chain |
-| Plugin verification | Partial | manifests + Ed25519 + API version + entrypoint hash; no execution or sandbox |
+| Plugin verification | Partial | manifests + Ed25519 + API version + entrypoint hash + signed capability declarations (default-deny); no execution or sandbox |
 | Update verification | Done | signature-before-parse, channels, `minimum_from`, artifact SHA-256+length, fail-closed trust root |
 | Update download/install | Done | resumable hash-pinned download, guarded extraction, `versions/<version>/`, atomic `install.json`, rollback and history; no production key pinned |
 | Linux adapter | Partial | real procfs/sysfs/DMI, cpufreq, EDAC, optional `smartctl --json`, bounded thermal; no VRAM, refresh rate or NVMe error-log decoding |
@@ -44,7 +48,9 @@ code.
 | CLI | Done | detect/run/report/verify/definitions/runs/plugins/bench/l10n/ai/update/serve |
 | Packaging | Done | `.tar.gz`, `.deb`, `.rpm`, CycloneDX SBOM, `SHA256SUMS`; contents inspected; two runs at `24f0538` byte-identical; rpm carries the same binary as the deb/tarball; AppImage skipped because the tool is absent; a rebuilt binary was not compared |
 | Release signing | Done locally | `update sign` and a throwaway-key end-to-end run; production key `BLOCKED_WITH_REASON` |
-| CI workflows | Implemented, not verified | Linux validate, Windows/macOS check, package+SBOM, advisories/deny/secret scan, manual signed release; all 33 action references pinned by full commit SHA; no push was made |
+| Security review | Partial | internal deep review in `docs/security/INDEPENDENT_SECURITY_REVIEW.md`; register `SEC-01`..`SEC-20`: 9 fixed and tested (`SEC-04`-`SEC-12`), 11 open each naming its external blocker (`SEC-01`-`SEC-03`, `SEC-13`-`SEC-20`); no independent audit or fuzzing |
+| Update trust root | `BLOCKED_WITH_REASON` | `public_key` still `null`; owner procedure in `docs/security/UPDATE_TRUST_ROOT_PROCEDURE.md`; no run of any step, rotation untested |
+| CI workflows | Partial | `CI`, `Docs`, `Security`, `AI`, `SonarCloud`, Windows/macOS/Linux, package + SBOM, advisories/deny/secret scan observed on pull request #3; `CHECKS_EXIT=0`; manual `release.yml` not run; production key absent; all 33 action references pinned by full commit SHA |
 
 ## Not started
 
@@ -60,11 +66,17 @@ code.
 
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean.
-- `cargo test --workspace --locked`: **311 passed, 0 failed** across
-  22 test binaries; 21 doc-test targets ran 0 tests.
+- `cargo test --workspace --locked`: **375 passed, 0 failed** across
+  22 test binaries and 43 result lines; 21 doc-test targets ran 0 tests. The 0.4 round added
+  62 tests including the new print/accessibility report test. Earlier groups:
+  15 plugin capability declarations, 14 publisher-signature
+  envelope tests, 6 chart tests, 3 update/oversize/secret-hygiene tests,
+  2 downloader transfer-cap tests, 2 benchmark honesty tests and 1 fan-profile
+  simulator test. All 43 are listed by name in the audit report.
 - Release build: `target/release/devicelab`, version `devicelab 0.3.0`,
-  10,639,840 bytes, SHA-256 `5e9bcb95f814961df3d855238d84fa008c6732abf9b86769d1eebf17de6f3c7c` — an identifier for one local
-  build, not a published checksum.
+  10,705,376 bytes, SHA-256 recorded in the run log — an identifier for one
+  local build, not a published checksum. The earlier 10,639,840-byte build is
+  superseded by the 0.4 changes; both are local identifiers only.
 - Packages: see [PACKAGING.md](PACKAGING.md) for exact sizes and hashes
   (built at commit `24f0538`). Two consecutive runs produced byte-identical
   `.tar.gz`, `.deb`, `.rpm`, SBOM and `SHA256SUMS`; each run exited 0 and
@@ -83,7 +95,7 @@ code.
   model` after one repaired rejection (five sections, real test ids) and the
   Arabic fallback also ran. Records are in
   [ai/AI_ARCHITECTURE.md](ai/AI_ARCHITECTURE.md).
-- Console screenshots: ten real captures from a four-run database, generated
+- Console screenshots: twelve real captures from a persistent database, generated
   with forced reduced motion; see [ui/UI_AUDIT.md](ui/UI_AUDIT.md).
 - Report sandbox: a stored HTML report containing
   `<script>document.title='pwned'</script>` was served with
@@ -152,8 +164,6 @@ Open, and stated as open:
 - a pinned production update key and a published, signed artifact;
 - Windows/macOS hardware validation and installers;
 - Android/iOS apps and a bootable image;
-- a secret-scan run of the new job observed on GitHub (it scans PR diffs and
-  the full history; the local equivalent ran, but this branch was not pushed);
 - measured accuracy targets (identity, seeded-fault detection, false-FAIL rate);
 - an independent security review;
 - fuzzing, and bit-reproducibility of a rebuilt Rust binary: packaging is

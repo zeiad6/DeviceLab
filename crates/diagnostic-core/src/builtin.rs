@@ -16,7 +16,10 @@ use devicelab_common::{
 };
 use devicelab_hal::{StorageSmart, ThermalReading};
 
-use crate::{DiagnosticTest, TestContext, TestDefinition, json_evidence, not_available};
+use crate::{
+    DiagnosticTest, InspectionArea, InspectionFinding, TestContext, TestDefinition, json_evidence,
+    not_available,
+};
 
 const ALL: &[Platform] = &[];
 
@@ -113,6 +116,11 @@ definition!(MEMORY_ERRORS, {
     component: Component::Memory, mode: InspectionMode::Standard, estimate: 100,
     risk: RiskLevel::Safe, privilege: false
 });
+definition!(PHYSICAL_INSPECTION, {
+    id: "physical.inspection", en: "Physical inspection findings", ar: "نتائج الفحص المادي",
+    component: Component::System, mode: InspectionMode::Quick, estimate: 20,
+    risk: RiskLevel::Safe, privilege: false
+});
 
 /// Thermal response test. It applies a bounded load, so it is exclusive and
 /// only runs in Extended mode. The definition is manual because the macro does
@@ -172,6 +180,7 @@ pub fn builtin_tests() -> Vec<Arc<dyn DiagnosticTest>> {
         Arc::new(ThermalLoadTest::default()),
         Arc::new(StorageHealth),
         Arc::new(BatteryHealth),
+        Arc::new(PhysicalInspectionTest),
     ]
 }
 
@@ -1234,14 +1243,134 @@ impl DiagnosticTest for BatteryHealth {
     }
 }
 
+/// Physical inspection findings, entered by a person.
+///
+/// This test never looks at hardware. It reports what an operator recorded, and
+/// when no checklist was supplied it reports the gap instead of inventing a
+/// verdict. That is the whole point of keeping it separate from the automated
+/// tests: a report must be able to tell "software looked and found this" from
+/// "a person recorded this".
+struct PhysicalInspectionTest;
+
+#[async_trait]
+impl DiagnosticTest for PhysicalInspectionTest {
+    fn definition(&self) -> &'static TestDefinition {
+        &PHYSICAL_INSPECTION
+    }
+
+    async fn run(&self, ctx: &TestContext<'_>) -> TestOutcome {
+        let started = Utc::now();
+        let Some(inspection) = ctx.physical else {
+            return not_available(
+                PHYSICAL_INSPECTION.id,
+                "no physical inspection was recorded; supply findings with `--inspection <file>`",
+                started,
+            );
+        };
+
+        // An empty checklist is still a real result: the operator looked at
+        // nothing, so the test is executed but honest about zero coverage.
+        let inspected = inspection.inspected_count();
+        if inspected == 0 {
+            let mut outcome = TestOutcome::completed(
+                PHYSICAL_INSPECTION.id,
+                TestStatus::NotAvailable,
+                1.0,
+                started,
+            );
+            outcome
+                .notes
+                .push("no area was recorded as inspected; coverage is zero".to_owned());
+            outcome
+                .evidence
+                .push(json_evidence("physical inspection checklist", inspection));
+            return outcome;
+        }
+
+        let worst = inspection
+            .worst()
+            .unwrap_or(InspectionFinding::NotInspected);
+        let status = match worst {
+            InspectionFinding::LiquidEvidence | InspectionFinding::Missing => TestStatus::Fail,
+            InspectionFinding::Damaged => TestStatus::Warning,
+            InspectionFinding::Intact | InspectionFinding::MinorWear => TestStatus::Pass,
+            // `Uncertain` is a finding, not a verdict, and must never read as a
+            // pass; it is reported as inconclusive instead.
+            InspectionFinding::Uncertain | InspectionFinding::NotInspected => {
+                TestStatus::Inconclusive
+            }
+        };
+
+        let mut outcome = TestOutcome::completed(PHYSICAL_INSPECTION.id, status, 1.0, started);
+        for area in inspection.recorded_areas() {
+            let finding = inspection.finding(area);
+            if finding == InspectionFinding::NotInspected {
+                continue;
+            }
+            outcome.measurements.push(Measurement::new(
+                format!("physical.{area}"),
+                1.0,
+                finding.as_str(),
+                "operator-entered",
+            ));
+        }
+        outcome.measurements.push(Measurement::new(
+            "areas_inspected",
+            inspected as f64,
+            "areas",
+            "operator-entered",
+        ));
+        outcome.notes.push(format!(
+            "{inspected} area(s) recorded by a person, not by the software; \
+             most severe finding: {}",
+            worst.label_en()
+        ));
+        if let Some(inspected_by) = &inspection.inspected_by {
+            outcome
+                .notes
+                .push(format!("inspection recorded by {inspected_by}"));
+        }
+        let unrecorded = InspectionArea::ALL
+            .iter()
+            .filter(|area| inspection.finding(**area) == InspectionFinding::NotInspected)
+            .count();
+        if unrecorded > 0 {
+            outcome.notes.push(format!(
+                "{unrecorded} of {} area(s) were not recorded and are reported as not inspected",
+                InspectionArea::ALL.len()
+            ));
+        }
+        outcome
+            .evidence
+            .push(json_evidence("physical inspection checklist", inspection));
+        outcome
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PhysicalInspection;
     use devicelab_hal::HardwareProvider;
     use devicelab_hal::mock::{MockProfile, MockProvider};
 
     async fn run_test(test: &dyn DiagnosticTest, provider: &dyn HardwareProvider) -> TestOutcome {
-        let ctx = TestContext { provider };
+        let ctx = TestContext {
+            provider,
+            physical: None,
+        };
+        test.run(&ctx).await
+    }
+
+    async fn run_test_with_inspection(
+        test: &dyn DiagnosticTest,
+        provider: &dyn HardwareProvider,
+        physical: &crate::PhysicalInspection,
+    ) -> TestOutcome {
+        let ctx = TestContext {
+            provider,
+            physical: Some(physical),
+        };
         test.run(&ctx).await
     }
 
@@ -1432,6 +1561,137 @@ mod tests {
             .unwrap();
         assert!(seconds.value > 0.0);
         assert!(outcome.notes.iter().any(|note| note.contains("smoke test")));
+    }
+
+    #[tokio::test]
+    async fn a_physical_inspection_without_a_checklist_is_a_gap_not_a_pass() {
+        let provider = MockProvider::new(MockProfile::HealthyLaptop);
+        let outcome = run_test(&PhysicalInspectionTest, &provider).await;
+        assert_eq!(outcome.status, TestStatus::NotAvailable);
+        assert!(
+            outcome
+                .notes
+                .iter()
+                .any(|note| note.contains("--inspection")),
+            "{:?}",
+            outcome.notes
+        );
+    }
+
+    #[tokio::test]
+    async fn an_intact_checklist_passes_and_names_its_source() {
+        let checklist = PhysicalInspection::from_json(
+            r#"{"inspected_by":"a technician","items":[
+                 {"area":"enclosure","finding":"intact","note":"no marks"},
+                 {"area":"screen","finding":"intact"},
+                 {"area":"keyboard","finding":"minor_wear"}]}"#,
+        )
+        .expect("a valid checklist must parse");
+        let provider = MockProvider::new(MockProfile::HealthyLaptop);
+        let outcome =
+            run_test_with_inspection(&PhysicalInspectionTest, &provider, &checklist).await;
+        assert_eq!(outcome.status, TestStatus::Pass);
+        assert_eq!(outcome.confidence, 1.0);
+        // Every measurement must name the operator as its source, never the software.
+        for measurement in &outcome.measurements {
+            assert_eq!(measurement.source, "operator-entered", "{measurement:?}");
+        }
+        assert!(
+            outcome
+                .notes
+                .iter()
+                .any(|note| note.contains("a technician")),
+            "{:?}",
+            outcome.notes
+        );
+        assert!(
+            outcome
+                .notes
+                .iter()
+                .any(|note| note.contains("not inspected")),
+            "uninspected areas must be reported: {:?}",
+            outcome.notes
+        );
+    }
+
+    #[tokio::test]
+    async fn liquid_evidence_fails_and_damage_warns() {
+        let provider = MockProvider::new(MockProfile::HealthyLaptop);
+        let wet = PhysicalInspection::from_json(
+            r#"{"items":[{"area":"liquid_indicators","finding":"liquid_evidence"}]}"#,
+        )
+        .expect("valid");
+        let wet_outcome = run_test_with_inspection(&PhysicalInspectionTest, &provider, &wet).await;
+        assert_eq!(wet_outcome.status, TestStatus::Fail);
+
+        let damaged =
+            PhysicalInspection::from_json(r#"{"items":[{"area":"hinges","finding":"damaged"}]}"#)
+                .expect("valid");
+        let damaged_outcome =
+            run_test_with_inspection(&PhysicalInspectionTest, &provider, &damaged).await;
+        assert_eq!(damaged_outcome.status, TestStatus::Warning);
+    }
+
+    #[tokio::test]
+    async fn an_uncertain_finding_is_inconclusive_never_a_pass() {
+        let provider = MockProvider::new(MockProfile::HealthyLaptop);
+        let unsure = PhysicalInspection::from_json(
+            r#"{"items":[{"area":"keyboard","finding":"uncertain"}]}"#,
+        )
+        .expect("valid");
+        let outcome = run_test_with_inspection(&PhysicalInspectionTest, &provider, &unsure).await;
+        assert_eq!(outcome.status, TestStatus::Inconclusive);
+    }
+
+    #[tokio::test]
+    async fn an_empty_checklist_reports_zero_coverage() {
+        let provider = MockProvider::new(MockProfile::HealthyLaptop);
+        let none = PhysicalInspection::from_json(r#"{"items":[]}"#).expect("valid");
+        let outcome = run_test_with_inspection(&PhysicalInspectionTest, &provider, &none).await;
+        assert_eq!(outcome.status, TestStatus::NotAvailable);
+        assert!(
+            outcome.notes.iter().any(|note| note.contains("zero")),
+            "{:?}",
+            outcome.notes
+        );
+    }
+
+    #[tokio::test]
+    async fn malformed_checklists_are_refused_not_guessed() {
+        assert!(PhysicalInspection::from_json(r#"{"items":[{"area":"enclosure"}]}"#).is_ok());
+        assert!(matches!(
+            PhysicalInspection::from_json(r#"{"items":[{"area":"chassis"}]}"#),
+            Err(crate::InspectionError::UnknownArea(_))
+        ));
+        assert!(matches!(
+            PhysicalInspection::from_json(r#"{"items":[{"area":"screen","finding":"good"}]}"#),
+            Err(crate::InspectionError::UnknownFinding(_))
+        ));
+        assert!(matches!(
+            PhysicalInspection::from_json(
+                r#"{"items":[{"area":"ports","finding":"intact"},{"area":"ports","finding":"intact"}]}"#
+            ),
+            Err(crate::InspectionError::DuplicateArea(_))
+        ));
+        assert!(matches!(
+            PhysicalInspection::from_json("not json"),
+            Err(crate::InspectionError::NotAnObject)
+        ));
+    }
+
+    #[test]
+    fn the_area_vocabulary_is_closed_and_findings_order_by_severity() {
+        // Declaration order is severity order; see the physical module tests.
+        assert!(InspectionFinding::LiquidEvidence > InspectionFinding::Missing);
+        assert!(InspectionFinding::Missing > InspectionFinding::Damaged);
+        assert!(InspectionFinding::Damaged > InspectionFinding::Uncertain);
+        assert!(InspectionFinding::Uncertain > InspectionFinding::Intact);
+        // Not inspected must never outrank a real finding.
+        assert!(InspectionFinding::Intact > InspectionFinding::NotInspected);
+        for area in InspectionArea::ALL {
+            assert!(!area.label_en().is_empty());
+            assert!(!area.label_ar().is_empty());
+        }
     }
 
     #[tokio::test]

@@ -9,6 +9,18 @@
 //! The transport is the caller's `reqwest::Client`, so timeouts, proxies and
 //! user-agent stay under the caller's policy. Redirects (a publisher CDN, for
 //! example) are followed by reqwest; the range header survives them.
+//!
+//! The transfer is bounded by the exact byte length the caller pins: a server
+//! that sends more than that is refused and its bytes are discarded, so a
+//! hostile host cannot write an unbounded file through this path. Re-slicing a
+//! truncated `Content-Range` header onto an unpinned transfer is the way that
+//! bound is bypassed, and both are refused here.
+//!
+//! The transfer is bounded by the exact byte length the caller pins: a server
+//! that sends more than that is refused and its bytes are discarded, so a
+//! hostile host cannot write an unbounded file through this path. Re-slicing a
+//! truncated `Content-Range` header onto an unpinned transfer is what makes the
+//! bound bypassable, and both are refused.
 
 use std::path::{Path, PathBuf};
 
@@ -38,6 +50,9 @@ pub struct Request<'a> {
     /// Expected SHA-256, 64 hexadecimal characters.
     pub sha256: &'a str,
     /// Exact byte length.
+    ///
+    /// This is also the hard cap on what a transfer may write to disk: a
+    /// server that sends more is refused and its bytes are discarded.
     pub bytes: u64,
 }
 
@@ -161,10 +176,20 @@ where
 
     let mut response = request_range(client, &request, resumed_from).await?;
 
+    // The pinned length is the transfer cap. When the server declares a length
+    // larger than the manifest signed, refuse before a single body byte is
+    // written. A missing or shorter `Content-Length` is not a failure here: the
+    // streaming loop below still enforces the cap byte by byte.
+    check_content_length(response.content_length(), &request)?;
+
     if response.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
         let _ = tokio::fs::remove_file(&part).await;
         resumed_from = 0;
         response = request_range(client, &request, 0).await?;
+        // The retry must be checked against the same pins as the first attempt:
+        // a server that is well-behaved for a full request and hostile for a
+        // refused range request should not get a second, unchecked chance.
+        check_content_length(response.content_length(), &request)?;
     }
 
     let status = response.status();
@@ -239,6 +264,21 @@ where
         resumed_from,
         downloaded: true,
     })
+}
+
+/// Refuse a response that declares more bytes than the caller pinned.
+///
+/// The cap that actually protects the file is the streaming loop's running
+/// total; this check only turns a wasted transfer into an immediate refusal. A
+/// server that lies in `Content-Length` and sends more still fails in the loop.
+fn check_content_length(declared: Option<u64>, request: &Request<'_>) -> Result<(), DownloadError> {
+    match declared {
+        Some(bytes) if bytes > request.bytes => Err(DownloadError::Verify(format!(
+            "server declares {bytes} bytes but the manifest pins {}; refusing to transfer",
+            request.bytes
+        ))),
+        _ => Ok(()),
+    }
 }
 
 fn validate(request: &Request<'_>) -> Result<(), DownloadError> {
@@ -413,6 +453,72 @@ mod tests {
         assert_eq!(outcome.resumed_from, 0);
         assert_eq!(tokio::fs::read(&dest).await.expect("read"), bytes);
         assert!(!dest.with_file_name("artifact.bin.part").exists());
+    }
+
+    #[tokio::test]
+    async fn a_declared_length_larger_than_the_pin_is_refused() {
+        // A hostile host advertising more bytes than the manifest signed must
+        // be refused before a body byte reaches the `.part` file.
+        let bytes = b"artifact-payload".to_vec();
+        let sha = sha256(&bytes);
+        let dir = tempfile::tempdir().expect("dir");
+        let dest = dir.path().join("artifact.bin");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let body = bytes.clone();
+        let url = serve_once(listener, move |head, mut socket| {
+            Box::pin(async move {
+                assert!(head.starts_with("GET"));
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len() + 1_024
+                );
+                socket.write_all(header.as_bytes()).await.expect("head");
+                socket.write_all(&body).await.expect("body");
+            })
+        })
+        .await;
+
+        let error = run(&url, &sha, bytes.len() as u64, &dest)
+            .await
+            .expect_err("must refuse");
+        assert!(
+            matches!(error, DownloadError::Verify(_)),
+            "unexpected error: {error}"
+        );
+        assert!(
+            !dest.with_file_name("artifact.bin.part").exists(),
+            "the refused transfer must not leave a partial file"
+        );
+        assert!(!dest.exists(), "the refused transfer must write nothing");
+    }
+
+    #[tokio::test]
+    async fn an_undeclared_length_is_not_treated_as_a_zero_pin() {
+        // A server that sends no `Content-Length` is served by the streaming
+        // cap, not by a refusal: missing information is not a mismatch.
+        let bytes = b"artifact-payload".to_vec();
+        let sha = sha256(&bytes);
+        let dir = tempfile::tempdir().expect("dir");
+        let dest = dir.path().join("artifact.bin");
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let body = bytes.clone();
+        let url = serve_once(listener, move |head, mut socket| {
+            Box::pin(async move {
+                assert!(head.starts_with("GET"));
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                    .await
+                    .expect("head");
+                socket.write_all(&body).await.expect("body");
+            })
+        })
+        .await;
+
+        let outcome = run(&url, &sha, bytes.len() as u64, &dest)
+            .await
+            .expect("fetch");
+        assert_eq!(outcome.bytes, bytes.len() as u64);
+        assert_eq!(tokio::fs::read(&dest).await.expect("read"), bytes);
     }
 
     #[tokio::test]

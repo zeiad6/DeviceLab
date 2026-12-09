@@ -15,6 +15,7 @@ devicelab-hal.workspace = true
 devicelab-intelligence-engine.workspace = true
 devicelab-scoring-engine.workspace = true
 chrono.workspace = true
+ed25519-dalek.workspace = true
 printpdf.workspace = true
 qrcode.workspace = true
 rust_xlsxwriter.workspace = true

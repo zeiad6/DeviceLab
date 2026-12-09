@@ -6,8 +6,12 @@
 //! directly.
 
 mod builtin;
+mod physical;
 
 pub use builtin::{builtin_tests, definitions};
+pub use physical::{
+    InspectionArea, InspectionError, InspectionFinding, InspectionItem, PhysicalInspection,
+};
 
 use std::sync::Arc;
 
@@ -45,6 +49,10 @@ impl TestDefinition {
 /// Context handed to a test at execution time.
 pub struct TestContext<'a> {
     pub provider: &'a dyn HardwareProvider,
+    /// Operator-entered physical inspection findings, when the caller supplied
+    /// them. A test that needs this data reports the honest gap when it is
+    /// absent: the checklist is never inferred from hardware.
+    pub physical: Option<&'a PhysicalInspection>,
 }
 
 /// A runnable diagnostic test.
