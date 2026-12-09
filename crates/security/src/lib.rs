@@ -509,9 +509,12 @@ mod hardening_tests {
         let outside = dir.join("outside.txt");
         std::fs::write(&outside, b"original").expect("seed");
 
-        // 1. A clean destination creates fine, including nested parents.
+        // 1. A clean destination creates fine. Parents must already exist as
+        //    real directories: this function does not create them, because
+        //    creating one through a planted symlink is the very bug it prevents.
+        std::fs::create_dir_all(root.join("runs")).expect("real parent");
         let created =
-            create_new_checked(&root, Path::new("runs/report.json")).expect("first nested create");
+            create_new_checked(&root, Path::new("runs/report.json")).expect("first create");
         drop(created);
         assert!(root.join("runs/report.json").is_file());
 
