@@ -89,6 +89,19 @@ has been created or signed; versions below describe repository states.
 - Publisher claim bytes are serialised canonically (sorted keys) so a valid
   signature cannot fail for a formatting reason; the tamper test now covers
   both the hash-binding refusal and the cryptographic refusal.
+### Added (0.4 traceability)
+
+- `docs/REQUIREMENTS_TRACEABILITY.md` extended with rows `R21`-`R30` covering
+  report publisher signing, measured-series charts, plugin capability
+  declarations, the physical inspection checklist, bounded inputs, benchmark
+  honesty, extraction destination confinement, the security documentation set,
+  the git/release audit and the dependency position. Rows `N3`-`N6` updated to
+  the current state (capabilities now exist but execution does not; the security
+  review is internal with 9 fixed and 11 open findings; the trust-root procedure
+  is written but unexercised). Two verdicts are now stated separately:
+  the existing product verdict `APPROVED WITH DOCUMENTED LIMITATIONS` and the PR
+  verdict `READY FOR REVIEW`.
+
 ### Added (0.4 documentation)
 
 - `docs/security/INDEPENDENT_SECURITY_REVIEW.md` — internal deep review with a

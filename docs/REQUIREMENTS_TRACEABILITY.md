@@ -10,14 +10,18 @@ Legend, used exactly as defined for this release:
 | `NOT_IMPLEMENTED` | No code; stated as a gap. |
 | `BLOCKED_WITH_REASON` | Work cannot proceed without an external decision or asset; the reason and owner action are stated. |
 
-Verified on 2026-12-08 on aarch64 Ubuntu 26.04 (PRoot on Android), Rust 1.99.1,
+Verified on 2026-12-09 on aarch64 Ubuntu 26.04 (PRoot on Android), Rust 1.99.1,
 Chromium headless available. Starting `main` commit `9018fe8` has successful
 `CI`, `Security`, `Docs` and `AI` runs; the verified `feat/0.3-instrument-console`
 branch was merged into `main`. Current `engineering/devicelab-complete-audit`
-pull request #3 checks are observed on GitHub Actions; `gh pr checks 3`
-returned `CHECKS_EXIT=0`. Earlier `main` runs are `0.2.0`-era historical
-evidence. Hardware-specific, production-signing and release publication items
-remain separate from compilation/CI verification.
+pull request #3 head is `23a7042`; `gh pr checks 3 --watch` returned
+`CHECKS_EXIT=0` with **10/10 checks passing** and `mergeStateStatus=CLEAN`.
+Earlier `main` runs are `0.2.0`-era historical evidence. Hardware-specific,
+production-signing and release publication items remain separate from
+compilation/CI verification.
+
+The 0.4 rows (`R21`+) were added on 2026-12-09 and are additive: no row below
+was downgraded to make room for them.
 
 ## Product and engineering requirements
 
@@ -44,24 +48,44 @@ remain separate from compilation/CI verification.
 | R19 | Seven specialist workstreams plus a coordinator | `IMPLEMENTED_AND_TESTED` | [TOOLS_AND_SKILLS.md](TOOLS_AND_SKILLS.md) lists the seven workstreams, their tools and their evidence; the coordinator gate is the fmt/clippy/test command set. |
 | R20 | Honest limitations and a final verdict | `IMPLEMENTED_AND_TESTED` | [KNOWN-LIMITATIONS.md](KNOWN-LIMITATIONS.md), [STATUS.md](STATUS.md), [release/FINAL_IMPLEMENTATION_REPORT.md](release/FINAL_IMPLEMENTATION_REPORT.md) with `APPROVED WITH DOCUMENTED LIMITATIONS`. |
 
+## 0.4 requirements (added 2026-12-09)
+
+| # | Requirement | Status | Evidence |
+|---|---|---|---|
+| R21 | Report authenticity, separate from integrity | `IMPLEMENTED_AND_TESTED` at engine and CLI level, `IMPLEMENTED_NOT_VERIFIED` at publisher level | `crates/reporting-engine/src/publisher.rs` + `devicelab sign-report` / `verify --publisher`; 14 publisher tests + 1 end-to-end CLI test; real run produced `AUTHENTIC`, `UNSIGNED` (exit 0) and `REFUSED` (exit 1). No publisher key pinned, so a build does not authenticate its own reports — same blocker as R12. |
+| R22 | Charts drawn only from measured data | `IMPLEMENTED_AND_TESTED` | `crates/reporting-engine/src/charts.rs`; `MIN_SERIES_SAMPLES = 2`; `NO_SERIES_MARKER` when no series; 6 tests including "no series ⇒ no chart bytes" and round-trip precision (`78.25` not `78.2`). |
+| R23 | Plugin capability declarations, default-deny | `IMPLEMENTED_AND_TESTED` | `crates/plugin-api`; 15 tests; empty list omitted from signed bytes so pre-0.4 manifests still verify; strict parsing refuses unknown/duplicate/malformed capabilities. Execution remains `NOT_IMPLEMENTED` (see N3). |
+| R24 | Physical inspection recorded by a person, never inferred | `IMPLEMENTED_AND_TESTED` | `crates/diagnostic-core/src/physical.rs` + `physical.inspection` test + `--inspection`; 7 module tests + 3 built-in tests + 1 CLI test; 11 closed areas, 7 findings, every measurement `operator-entered`; `NOT_AVAILABLE` with no checklist. Severity ordering fixed after a reproduced defect. |
+| R25 | Bounded untrusted inputs | `IMPLEMENTED_AND_TESTED` | `MAX_MANIFEST_BYTES`/`MAX_TRUST_BYTES` before deserialisation; downloader refuses a declared length above the pin before writing a byte and caps the stream byte-by-byte; 2 downloader tests + 2 update tests. |
+| R26 | Benchmarks report honestly under load | `IMPLEMENTED_AND_TESTED` | A budget that expired before the first chunk published `0.0` throughput or aborted the suite; both paths now guarantee one iteration per worker; 2 tests. Defect reproduced before the fix. |
+| R27 | Update extraction cannot write outside the install root | `IMPLEMENTED_AND_TESTED` | Pre-existing destination symlinks are now refused (SEC-04); a test seeds the symlink and asserts the link target is untouched. Reproduced before the fix. Residual TOCTOU inside `safe_join` stays open (SEC-13). |
+| R28 | Required security documentation | `IMPLEMENTED_AND_TESTED` | `docs/security/INDEPENDENT_SECURITY_REVIEW.md` (register `SEC-01`..`SEC-20`: 9 fixed, 11 open, each naming its external blocker), `UPDATE_TRUST_ROOT_PROCEDURE.md`, `THIRD_PARTY_LICENSE_REVIEW.md`. Documentation, not certification. |
+| R29 | Git and release state resolved | `IMPLEMENTED_AND_TESTED` | `docs/audit/GIT_BRANCH_AND_RELEASE_AUDIT.md`: PR #1 merged 0.3.0 into `main`; PR #3 open and fully checked; no tags; no releases; no force-push; no merge. The old "branch not pushed" contradiction was corrected in `a72bb84`. |
+| R30 | Dependencies unchanged beyond one patch update | `IMPLEMENTED_AND_TESTED` | `serde`/`serde_core`/`serde_derive` `1.0.229`→`1.0.230` (yanked release); 31 direct deps, 324 lockfile packages inventoried; `cargo-deny`, licence audit and SBOM observed remotely green. |
+
 ## Explicitly not done
 
 | # | Item | Status | Reason |
 |---|---|---|---|
 | N1 | Windows/macOS/Android/iOS apps or installers | `NOT_IMPLEMENTED` | No hardware validation for the adapters; no mobile app exists. Shipping one would be a false support claim. |
 | N2 | Bootable USB environment | `NOT_IMPLEMENTED` | No Debian Live build, kernel packaging or Secure Boot handling. |
-| N3 | WASM plugin sandbox and plugin execution | `NOT_IMPLEMENTED` | Verification exists; execution does not. |
-| N4 | Fuzzing targets | `NOT_IMPLEMENTED` | Listed as a limitation; no `cargo-fuzz` target exists. |
-| N5 | Production release key | `BLOCKED_WITH_REASON` | Owner must generate it offline and pin the public half; the product fails closed until then. |
-| N6 | Independent security review / pen test | `NOT_IMPLEMENTED` | The security document is an internal source review. |
+| N3 | WASM plugin sandbox and plugin execution | `NOT_IMPLEMENTED` | Verification exists (signature, API version, entrypoint hash, capability declarations); execution does not. `wasmtime`/`wasmer`/`extism`/native isolation were costed in [security/PLUGIN_SANDBOX_DESIGN.md](security/PLUGIN_SANDBOX_DESIGN.md) and deferred: dependency weight, MSRV above 1.89, a new advisory surface, and no hardware access for a hardware product. |
+| N4 | Fuzzing targets | `NOT_IMPLEMENTED` | Listed as a limitation; no `cargo-fuzz` target exists and `cargo-fuzz` is not installed locally. Archive extraction, canonical JSON and report deserialisation have hand-written hostile cases only. |
+| N5 | Production release key | `BLOCKED_WITH_REASON` | Owner must generate it offline and pin the public half; the product fails closed until then. Procedure: [security/UPDATE_TRUST_ROOT_PROCEDURE.md](security/UPDATE_TRUST_ROOT_PROCEDURE.md). No step of it has been run and rotation is untested. |
+| N6 | Independent security review / pen test | `NOT_IMPLEMENTED` | [security/INDEPENDENT_SECURITY_REVIEW.md](security/INDEPENDENT_SECURITY_REVIEW.md) is an internal engineering review, explicitly not a penetration test, third-party audit or certification. 9 findings fixed and tested; 11 open. |
 | N7 | Reference hardware validation matrix | `BLOCKED_WITH_REASON` | One aarch64 PRoot container is available; no second device. |
 | N8 | Hosted update service and delta updates | `NOT_IMPLEMENTED` | Self-hosted signed manifests are supported; a service is out of scope. |
 
 ## Verdict
 
-`APPROVED WITH DOCUMENTED LIMITATIONS`.
+Two verdicts are kept deliberately distinct:
 
-The release is a working, tested Linux product with a verifiable update path and
-an honest multi-platform boundary. It is not a claim that Windows, macOS or
-mobile are supported, and it is not a signed public release until the owner pins
-a key.
+- **Existing product verdict:** `APPROVED WITH DOCUMENTED LIMITATIONS`. The
+  release is a working, tested Linux product with a verifiable update path and an
+  honest multi-platform boundary. It is not a claim that Windows, macOS or mobile
+  are supported, and it is not a signed public release until the owner pins a key.
+- **Engineering pull request #3 verdict:** `READY FOR REVIEW`. All 30 product
+  requirements and 10 additional 0.4 rows carry an honest status, every
+  `IMPLEMENTED_AND_TESTED` row names a command or test in this repository, and
+  nothing in this file claims hardware verification, an independent audit, a
+  fuzzing campaign, a pinned key or a published release.
