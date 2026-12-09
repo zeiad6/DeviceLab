@@ -382,7 +382,7 @@ impl Report {
                 .collect::<String>();
             format!(
                 r#"<h2>الاختبارات المستبعدة / Excluded tests</h2>
-<table><thead><tr><th>Test</th><th>Reason</th></tr></thead><tbody>{rows}</tbody></table>"#
+<table><caption>Tests excluded from this run, with the reason each was skipped.</caption><thead><tr><th>Test</th><th>Reason</th></tr></thead><tbody>{rows}</tbody></table>"#
             )
         };
 
@@ -473,7 +473,7 @@ impl Report {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DeviceLab — {report_id}</title>
+<title>DeviceLab — <bdi>{report_id}</bdi></title>
 <style>
 :root {{
   --bg:#f7f7f5; --card:#ffffff; --ink:#161616; --muted:#666;
@@ -514,6 +514,35 @@ th {{ background:#f0f0ec; }}
 .sev-low {{ border-color:#4a4a8a; }}
 .sev-safe {{ border-color:var(--pass); }}
 footer {{ margin-top:28px; display:flex; gap:18px; align-items:center; flex-wrap:wrap; }}
+
+/* Print: drop chrome, keep ink. A report is read on paper at least as often as
+   on screen, so the printable edition is part of the contract rather than a
+   hope that the browser guesses well. */
+@media print {{
+  body {{ background:#fff; color:#000; padding:0; font-size:10.5pt; }}
+  .skip, nav, .toast, .drawer {{ display:none !important; }}
+  .card, .finding, table, section {{ break-inside:avoid; page-break-inside:avoid; }}
+  thead {{ display:table-header-group; }}
+  tr, img, svg {{ break-inside:avoid; page-break-inside:avoid; }}
+  a {{ color:#000; text-decoration:none; }}
+  .chart svg {{ max-width:100%; }}
+  footer {{ margin-top:14pt; border-top:1px solid #999; padding-top:8pt; }}
+  @page {{ margin:14mm 12mm; }}
+}}
+
+/* Motion: a report is a static document, so honour the user's preference rather
+   than animating a page they are reading. */
+@media (prefers-reduced-motion: reduce) {{
+  *, *::before, *::after {{ animation-duration:0.01ms !important; animation-iteration-count:1 !important;
+    transition-duration:0.01ms !important; scroll-behavior:auto !important; }}
+}}
+
+/* Bidi: identifiers and hashes stay isolated so an Arabic sentence containing
+   a Latin hash does not reorder the hash itself. */
+bdi, [dir=auto] {{ unicode-bidi:isolate; }}
+bdi[dir=ltr] {{ unicode-bidi:isolate; direction:ltr; }}
+[dir=rtl] table {{ direction:rtl; }}
+[dir=rtl] .kicker, [dir=rtl] footer {{ text-align:right; }}
  .chart {{ margin:12px 0; }}
  .chart svg {{ width:100%; height:auto; background:var(--card); border:1px solid #e3e3df; border-radius:12px; }}
  .chart-line {{ fill:none; stroke:var(--ink); stroke-width:2; }}
@@ -527,7 +556,7 @@ code {{ overflow-wrap:anywhere; }}
 <body>
 <main>
 <h1>DeviceLab — تقرير فحص فني / Technical inspection report</h1>
-<p class="muted">Report ID <code>{report_id}</code> · {generated_at} · DeviceLab {tool_version} · schema {schema}</p>
+<p class="muted">Report ID <code><bdi>{report_id}</bdi></code> · {generated_at} · DeviceLab {tool_version} · schema {schema}</p>
 {simulation_banner}
 {provisional_banner}
 <section class="card">
@@ -542,12 +571,12 @@ code {{ overflow-wrap:anywhere; }}
   <div class="kpi"><div class="muted">PASS / FAIL / WARNING</div><div class="v">{pass}/{fail}/{warning}</div><div class="muted">NOT_TESTED {not_tested} · NOT_AVAILABLE {not_available}</div></div>
 </div>
 <h2>درجات المكونات / Component scores</h2>
-<table><thead><tr><th>Component</th><th>Status</th><th>Score</th><th>Executed</th><th>Verdicts</th><th>Confidence</th></tr></thead>
+<table><caption>Component scores: health is kept separate from coverage and confidence.</caption><thead><tr><th>Component</th><th>Status</th><th>Score</th><th>Executed</th><th>Verdicts</th><th>Confidence</th></tr></thead>
 <tbody>{component_rows}</tbody></table>
 <h2>النتائج / Findings</h2>
 {finding_cards}
 <h2>نتائج الاختبارات / Test outcomes</h2>
-<table><thead><tr><th>Test</th><th>Status</th><th>Component</th><th>Confidence</th><th>Duration (ms)</th><th>Notes</th></tr></thead>
+<table><caption>Executed tests, their verdicts and the duration each took.</caption><thead><tr><th>Test</th><th>Status</th><th>Component</th><th>Confidence</th><th>Duration (ms)</th><th>Notes</th></tr></thead>
 <tbody>{outcome_rows}</tbody></table>
 {chart_section}
 {excluded_rows}
@@ -555,8 +584,8 @@ code {{ overflow-wrap:anywhere; }}
 <section class="card">
 <h2>التحقق / Verification</h2>
 <p class="muted">Fingerprint (SHA-256 of canonical report content):</p>
-<p><code>{fingerprint}</code></p>
-<p class="muted">Evidence manifest: <code>{manifest}</code> · chain valid: {chain_valid}</p>
+<p><code><bdi>{fingerprint}</bdi></code></p>
+<p class="muted">Evidence manifest: <code><bdi>{manifest}</bdi></code> · chain valid: {chain_valid}</p>
 <div>{qr_svg}</div>
 <p class="muted">Scan the QR code, or run <code>devicelab verify &lt;report.json&gt;</code>, to confirm the file was not modified after sealing.</p>
 </section>
@@ -781,6 +810,34 @@ mod tests {
         second.fingerprint = String::new();
         second.seal();
         assert_eq!(first.fingerprint, second.fingerprint);
+    }
+
+    /// The printable and accessible edition of a report. A report is read on
+    /// paper at least as often as on screen, so print rules, reduced motion and
+    /// table captions are part of the contract, not a hope the browser guesses.
+    #[test]
+    fn the_html_report_is_printable_motion_safe_and_semantic() {
+        let html = sample_report().render_html();
+        assert!(html.contains("@media print"), "print rules must be present");
+        assert!(
+            html.contains("prefers-reduced-motion"),
+            "motion must respect the user's preference"
+        );
+        assert!(
+            html.contains("break-inside:avoid") || html.contains("page-break-inside:avoid"),
+            "rows must not be split across a page boundary"
+        );
+        assert!(html.contains("@page"), "print margins must be declared");
+        // Every table carries a caption, so a screen reader announces what the
+        // grid is before reading its cells.
+        assert!(html.contains("<caption>"), "tables need captions");
+        // Identifiers are isolated so a Latin hash inside an Arabic sentence
+        // cannot be reordered by the bidi algorithm.
+        assert!(html.contains("<bdi>"), "identifiers must be bidi-isolated");
+        assert!(
+            html.contains("bdi[dir=ltr]"),
+            "the isolation rule must ship"
+        );
     }
 
     #[test]

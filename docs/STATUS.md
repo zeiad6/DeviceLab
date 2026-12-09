@@ -66,9 +66,10 @@ code.
 
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean.
-- `cargo test --workspace --locked`: **356 passed, 0 failed** across
-  22 test binaries; 21 doc-test targets ran 0 tests. The 0.4 round added
-  43 tests: 15 plugin capability declarations, 14 publisher-signature
+- `cargo test --workspace --locked`: **375 passed, 0 failed** across
+  22 test binaries and 43 result lines; 21 doc-test targets ran 0 tests. The 0.4 round added
+  62 tests including the new print/accessibility report test. Earlier groups:
+  15 plugin capability declarations, 14 publisher-signature
   envelope tests, 6 chart tests, 3 update/oversize/secret-hygiene tests,
   2 downloader transfer-cap tests, 2 benchmark honesty tests and 1 fan-profile
   simulator test. All 43 are listed by name in the audit report.

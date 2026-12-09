@@ -62,6 +62,7 @@ was downgraded to make room for them.
 | R28 | Required security documentation | `IMPLEMENTED_AND_TESTED` | `docs/security/INDEPENDENT_SECURITY_REVIEW.md` (register `SEC-01`..`SEC-20`: 9 fixed, 11 open, each naming its external blocker), `UPDATE_TRUST_ROOT_PROCEDURE.md`, `THIRD_PARTY_LICENSE_REVIEW.md`. Documentation, not certification. |
 | R29 | Git and release state resolved | `IMPLEMENTED_AND_TESTED` | `docs/audit/GIT_BRANCH_AND_RELEASE_AUDIT.md`: PR #1 merged 0.3.0 into `main`; PR #3 open and fully checked; no tags; no releases; no force-push; no merge. The old "branch not pushed" contradiction was corrected in `a72bb84`. |
 | R30 | Dependencies unchanged beyond one patch update | `IMPLEMENTED_AND_TESTED` | `serde`/`serde_core`/`serde_derive` `1.0.229`→`1.0.230` (yanked release); 31 direct deps, 324 lockfile packages inventoried; `cargo-deny`, licence audit and SBOM observed remotely green. |
+| R31 | Printable, accessible HTML reports and a produced PDF | `IMPLEMENTED_AND_TESTED` | New reporting test `the_html_report_is_printable_motion_safe_and_semantic` plus a real generated HTML report: `@media print`, `@page`, reduced-motion, break-avoid, 3 `<caption>` elements and 4 `<bdi>` identifiers; release-binary PDF: 6 pages, valid `%PDF-1.4` header. No visual print review claimed. |
 
 ## Explicitly not done
 

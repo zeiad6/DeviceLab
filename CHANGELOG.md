@@ -78,6 +78,16 @@ has been created or signed; versions below describe repository states.
   warns, `intact`/`minor_wear` pass, `uncertain` inconclusive). The test has no
   hardware access and cannot auto-detect anything.
 
+### Added (0.4 reporting and print)
+
+- The HTML report now has a real printable edition: `@media print` and `@page`
+  margins, `thead { display: table-header-group; }`, `break-inside:avoid` /
+  `page-break-inside:avoid`, a `prefers-reduced-motion` rule, table `<caption>`
+  elements and bidi-isolated identifiers (`<bdi>` + `unicode-bidi:isolate`).
+  A new test, `the_html_report_is_printable_motion_safe_and_semantic`, pins these
+  properties. A release-binary run produced HTML with 3 captions and 4 bdi
+  identifiers and a valid 6-page PDF; no visual print review is claimed.
+
 ### Fixed (0.4 round)
 
 - A benchmark budget that expired before the first chunk could publish a zero

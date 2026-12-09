@@ -107,6 +107,28 @@ Every format states the software version, generation timestamp, and the
 explicit `simulation` flag, so a simulated inspection can never be mistaken for
 a hardware run.
 
+## Print, motion and RTL semantics
+
+The HTML report includes a printable edition and accessibility semantics that are
+checked by tests and by a real generated report:
+
+- `@media print` with `@page` margins, a static header group, and
+  `break-inside:avoid`/`page-break-inside:avoid` on tables, rows, charts and
+  sections so a result is not split across a page boundary.
+- `prefers-reduced-motion: reduce` handling in the report CSS.
+- Table `<caption>` elements, so a screen reader announces what each grid is
+  before reading its cells.
+- `<bdi>` isolation for the report id, fingerprint and evidence-manifest hash,
+  with `unicode-bidi:isolate` and a `bdi[dir=ltr]` rule, so a Latin identifier
+  inside an Arabic sentence is not reordered by the bidi algorithm.
+- Arabic `dir="rtl"` handling is retained alongside English content.
+
+A release-binary run generated an HTML report with three captions and four
+bidi-isolated identifiers, and a PDF with six pages. The PDF was byte-checked for
+a `%PDF-1.4` header and page count. **No claim of visual print review** is made;
+the print rules are verified structurally, and the actual PDF output is produced,
+not visually certified.
+
 ## Verification instructions
 
 ```bash
