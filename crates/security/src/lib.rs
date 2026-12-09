@@ -480,13 +480,19 @@ fn open_error(component: &Path, root: &Path, error: std::io::Error) -> SecurityE
 
 #[cfg(test)]
 mod hardening_tests {
+    // Only the Unix tests exist in this module; on other targets it is empty,
+    // so nothing inside it is imported.
+    #[cfg(unix)]
     use super::*;
+    #[cfg(unix)]
     use std::sync::atomic::{AtomicU32, Ordering};
 
+    #[cfg(unix)]
     static COUNTER: AtomicU32 = AtomicU32::new(0);
 
     /// A unique scratch directory under the system temp dir, so the tests add
     /// no dependency: `std::env::temp_dir` is enough.
+    #[cfg(unix)]
     fn scratch(label: &str) -> PathBuf {
         let unique = COUNTER.fetch_add(1, Ordering::SeqCst);
         let path =
