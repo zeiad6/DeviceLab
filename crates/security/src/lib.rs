@@ -282,11 +282,31 @@ mod tests {
 // with the residual race recorded rather than hidden (SEC-13).
 // ---------------------------------------------------------------------------
 
+/// Open flags, per Unix target.
+///
+/// `std` does not expose `O_NOFOLLOW`, and `libc` is not a dependency, so the
+/// values are stated per target rather than guessed once. On a Unix this build
+/// does not recognise there is no module, and the callers fail closed instead of
+/// passing `0` — an unprotected open is worse than a refusal.
+#[cfg(all(unix, target_os = "linux"))]
+mod open_flags {
+    pub const O_NOFOLLOW: i32 = 0o10_0000;
+    pub const O_DIRECTORY: i32 = 0o20_0000;
+}
+
+/// Darwin's constants are BSD-derived and differ from Linux's.
+#[cfg(all(unix, target_os = "macos"))]
+mod open_flags {
+    pub const O_NOFOLLOW: i32 = 0x100;
+    pub const O_DIRECTORY: i32 = 0x100_0000;
+}
+
 /// The normal components of a relative candidate, rejecting everything else.
 ///
 /// `safe_join` returns the *joined* path, root included, so a walk over that
 /// path would meet `Component::RootDir` and refuse a perfectly valid candidate.
 /// The walk therefore starts from the candidate's own components.
+#[cfg(unix)]
 fn relative_components(candidate: &Path) -> Result<Vec<&std::ffi::OsStr>, SecurityError> {
     let mut components: Vec<&std::ffi::OsStr> = Vec::new();
     for part in candidate.components() {
@@ -310,17 +330,14 @@ fn relative_components(candidate: &Path) -> Result<Vec<&std::ffi::OsStr>, Securi
 /// Returns [`SecurityError`] for a lexical escape, a component that is a
 /// symlink, or a `root` that is not a directory.
 pub fn open_checked(root: &Path, candidate: &Path) -> Result<std::fs::File, SecurityError> {
-    let relative = safe_join(root, candidate)?;
     #[cfg(unix)]
     {
+        use open_flags::{O_DIRECTORY, O_NOFOLLOW};
         use std::os::unix::fs::OpenOptionsExt;
 
-        const O_NOFOLLOW: i32 = 0o10_0000;
-        const O_DIRECTORY: i32 = 0o20_0000;
-
-        // `relative` is the joined path; the walk uses the candidate's own
-        // components so the root prefix is never mistaken for a traversal.
-        let _ = relative;
+        // Validate lexically first; the walk below starts from the candidate's
+        // own components because `safe_join` returns the joined path.
+        safe_join(root, candidate)?;
         let components = relative_components(candidate)?;
         let (last, parents) = match components.split_last() {
             Some(split) => split,
@@ -346,6 +363,15 @@ pub fn open_checked(root: &Path, candidate: &Path) -> Result<std::fs::File, Secu
             .open(&current)
             .map_err(|error| open_error(&current, root, error))
     }
+    // A Unix without known constants gets a refusal, not an unprotected open.
+    #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+    {
+        return Err(SecurityError::InvalidRoot(
+            "symlink-safe opening is not available on this platform; refusing rather                 than opening without it"
+                .to_owned(),
+        ));
+    }
+
     #[cfg(not(unix))]
     {
         // POSIX-only race-free opening is not available through std on this
@@ -367,15 +393,12 @@ pub fn open_checked(root: &Path, candidate: &Path) -> Result<std::fs::File, Secu
 /// Returns [`SecurityError`] for a lexical escape, an existing file, or a
 /// component that is a symlink.
 pub fn create_new_checked(root: &Path, candidate: &Path) -> Result<std::fs::File, SecurityError> {
-    let relative = safe_join(root, candidate)?;
     #[cfg(unix)]
     {
+        use open_flags::{O_DIRECTORY, O_NOFOLLOW};
         use std::os::unix::fs::OpenOptionsExt;
 
-        const O_NOFOLLOW: i32 = 0o10_0000;
-        const O_DIRECTORY: i32 = 0o20_0000;
-
-        let _ = relative;
+        safe_join(root, candidate)?;
         let components = relative_components(candidate)?;
         let (last, parents) = match components.split_last() {
             Some(split) => split,
@@ -417,6 +440,15 @@ pub fn create_new_checked(root: &Path, candidate: &Path) -> Result<std::fs::File
             .open(&current)
             .map_err(|error| open_error(&current, root, error))
     }
+    // A Unix without known constants refuses rather than creating unprotected.
+    #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+    {
+        return Err(SecurityError::InvalidRoot(
+            "symlink-safe creation is not available on this platform; refusing rather                 than creating without it"
+                .to_owned(),
+        ));
+    }
+
     #[cfg(not(unix))]
     {
         // No race-free creation through std on this platform; the lexical check
@@ -505,7 +537,13 @@ mod hardening_tests {
         let result = create_new_checked(&root, Path::new("data/report.txt"));
         assert!(
             result.is_err(),
-            "a component that is a symlink must be refused, not followed"
+            "a component that is a symlink must be refused, not followed; got {result:?}"
+        );
+        // The property that matters whichever mechanism refuses it: nothing may
+        // be written through the link.
+        assert!(
+            !dir.join("report.txt").exists(),
+            "the write must not land outside the root through a symlinked component"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
