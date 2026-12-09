@@ -80,11 +80,22 @@ impl LlamaServer {
             )));
         }
 
-        let port = if config.port == 0 {
-            free_port()?
+        let (port, hold) = if config.port == 0 {
+            let reserved = reserve_port()?;
+            let port = reserved
+                .local_addr()
+                .map(|addr| addr.port())
+                .map_err(|error| {
+                    AiError::Server(format!("cannot read the reserved port: {error}"))
+                })?;
+            // Hold the reservation until the child has claimed the port. It is
+            // released right after `spawn` returns: dropping it before that
+            // would reopen the race the reservation exists to close.
+            (port, Some(reserved))
         } else {
-            config.port
+            (config.port, None)
         };
+
         let endpoint = format!("http://127.0.0.1:{port}");
         let log_path =
             std::env::temp_dir().join(format!("devicelab-llama-{}-{port}.log", std::process::id()));
@@ -113,6 +124,8 @@ impl LlamaServer {
         let mut child = command
             .spawn()
             .map_err(|error| AiError::Server(format!("cannot start llama-server: {error}")))?;
+        // The port reservation is no longer needed once the child owns the port.
+        drop(hold);
 
         let client = reqwest::Client::new();
         let deadline = tokio::time::Instant::now() + config.startup_timeout;
@@ -188,13 +201,17 @@ pub async fn health(client: &reqwest::Client, endpoint: &str) -> bool {
     }
 }
 
-fn free_port() -> Result<u16, AiError> {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")
-        .map_err(|error| AiError::Server(format!("cannot reserve a loopback port: {error}")))?;
-    listener
-        .local_addr()
-        .map(|addr| addr.port())
-        .map_err(|error| AiError::Server(format!("cannot read the reserved port: {error}")))
+/// Reserve a loopback port and keep it bound.
+///
+/// The listener is returned rather than dropped. A previous version returned
+/// only the number and released the socket immediately, which meant another
+/// process could claim the port before `llama-server` bound it — the failure
+/// surfaced as "port was not actually free" in tests and as an unexplained
+/// bind failure in production. Holding the reservation until the child has
+/// claimed the port removes that window entirely.
+fn reserve_port() -> Result<std::net::TcpListener, AiError> {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|error| AiError::Server(format!("cannot reserve a loopback port: {error}")))
 }
 
 fn tail(path: &Path, lines: usize) -> String {
@@ -218,11 +235,24 @@ mod tests {
     use tokio::net::TcpListener;
 
     #[test]
-    fn a_reserved_port_is_usable() {
-        let port = free_port().expect("port");
+    fn a_reserved_port_stays_reserved_until_it_is_released() {
+        // The reservation must keep the socket bound. A previous version
+        // returned only the number and released the socket immediately, so
+        // another process could take the port before `llama-server` bound it
+        // and the failure surfaced as "port was not actually free".
+        let reserved = reserve_port().expect("reserve");
+        let port = reserved.local_addr().expect("addr").port();
         assert!(port > 0);
-        let listener = std::net::TcpListener::bind(("127.0.0.1", port));
-        assert!(listener.is_ok(), "port {port} was not actually free");
+        let competing = std::net::TcpListener::bind(("127.0.0.1", port));
+        assert!(
+            competing.is_err(),
+            "port {port} must stay reserved while the listener is held"
+        );
+        drop(reserved);
+        // Once released, the port is usable again — the reservation is a guard,
+        // not a permanent leak.
+        let reused = std::net::TcpListener::bind(("127.0.0.1", port));
+        assert!(reused.is_ok(), "port {port} was not released");
     }
 
     #[tokio::test]

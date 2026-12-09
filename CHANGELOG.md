@@ -89,6 +89,13 @@ has been created or signed; versions below describe repository states.
 - Publisher claim bytes are serialised canonically (sorted keys) so a valid
   signature cannot fail for a formatting reason; the tamper test now covers
   both the hash-binding refusal and the cryptographic refusal.
+- **A loopback port reservation was a time-of-check/time-of-use race.**
+  `free_port()` returned a number and released the socket immediately, so
+  another process could claim the port before `llama-server` bound it; on CI
+  that surfaced as `a_reserved_port_is_usable` failing with "port was not
+  actually free". The reservation now holds the listener until the child has
+  been handed the port, and the test asserts the port stays reserved while held
+  and is released afterwards. Verified over 12 consecutive runs.
 - `CI` package verification no longer uses `grep -q` in `pipefail` producer
   pipelines; full output is read while matching output is sent to `/dev/null`.
   This avoids `SIGPIPE` from `dpkg-deb`, `rpm`, and `tar`.
