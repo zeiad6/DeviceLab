@@ -89,6 +89,19 @@ has been created or signed; versions below describe repository states.
 - Publisher claim bytes are serialised canonically (sorted keys) so a valid
   signature cannot fail for a formatting reason; the tamper test now covers
   both the hash-binding refusal and the cryptographic refusal.
+### Added (0.4 confinement)
+
+- `crates/security` gains `open_checked` and `create_new_checked`: they resolve
+  each path component by opening it with `O_NOFOLLOW` (and `O_DIRECTORY` for
+  parents, `O_CREAT|O_EXCL` for the final file) and hand the caller the resulting
+  handle, so there is no separate "check then use" step to race. **No new
+  dependency** — `OpenOptionsExt::custom_flags` re-exports the libc constants
+  through `std`. Two tests seed a symlink and assert the link target is
+  untouched; the 9 pre-existing security tests still pass (11 total).
+- This closes SEC-13 at the library level only. The existing
+  `safe_join_existing` callers in the report and plugin paths still check and
+  then open, so migrating them is the remaining half and is recorded as open.
+
 ### Added (0.4 hardware coverage)
 
 - `docs/HARDWARE_COVERAGE.md` — the field-by-field matrix the compatibility
