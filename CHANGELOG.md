@@ -89,6 +89,19 @@ has been created or signed; versions below describe repository states.
 - Publisher claim bytes are serialised canonically (sorted keys) so a valid
   signature cannot fail for a formatting reason; the tamper test now covers
   both the hash-binding refusal and the cryptographic refusal.
+### Added (0.4 hardware coverage)
+
+- `docs/HARDWARE_COVERAGE.md` — the field-by-field matrix the compatibility
+  document was missing: every Linux field, the interface it is read from, its
+  verification level, and the caveat that keeps the number honest (a declared
+  EDID refresh range is a capability statement, not a measurement; a 0 RPM fan
+  is not a fault; VRAM, HDR and NVMe vendor attributes are not read at all). The
+  permission reality is recorded from the actual host: DMI absent, and
+  `/sys/block`, DRM, hwmon, EDAC, power_supply, asound and net denied with
+  `os error 13`, against `/proc/cpuinfo`, `/proc/meminfo`, thermal and cpufreq
+  readable. Windows and macOS rows state that the fields added in 0.4 are
+  explicit `None` there, and the Android/iOS/boot rows stay `NOT_IMPLEMENTED`.
+
 ### Added (0.4 traceability)
 
 - `docs/REQUIREMENTS_TRACEABILITY.md` extended with rows `R21`-`R30` covering
