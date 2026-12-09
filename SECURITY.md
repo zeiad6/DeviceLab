@@ -17,7 +17,7 @@ and a local SQLite database where you ask it to.
 
 | Control | Implementation |
 |---|---|
-| Path traversal prevention | `devicelab-security::safe_join` / `safe_join_existing` (lexical + canonical check), plus `open_checked` / `create_new_checked`, which resolve each component with `O_NOFOLLOW` and return the handle, closing the check-then-use window for the paths that use them |
+| Path traversal prevention | `devicelab-security::safe_join` / `safe_join_existing` (lexical + canonical check). Archive extraction additionally refuses a destination that passes through a pre-existing symlink. |
 | Output filename sanitisation | `sanitize_filename` |
 | Personal data reduction | `redact_serial`, `redact_mac`; CLI redacts before DB insert |
 | Input validation | strict parsers return `None`/error instead of guessing |
