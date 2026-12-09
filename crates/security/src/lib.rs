@@ -408,29 +408,18 @@ pub fn create_new_checked(root: &Path, candidate: &Path) -> Result<std::fs::File
         let mut current = root.to_path_buf();
         for component in parents {
             current.push(component);
-            // A missing parent becomes a real directory with `create_dir`, then
-            // is re-opened with `O_NOFOLLOW | O_DIRECTORY` to prove what now
-            // exists is a directory and not a link. Any other failure — ELOOP
-            // for a planted symlink, EACCES, ENOTDIR — is mapped to a security
-            // error rather than worked around.
-            let existing = std::fs::OpenOptions::new()
+            // Each component must already exist as a real directory, opened
+            // without following links. Creating one here with `create_dir`
+            // would follow a planted symlink — the exact write-through this
+            // function prevents — so a missing parent is a refusal, not an
+            // invitation to create it. Callers create parents up front, on a
+            // path they already control.
+            let handle = std::fs::OpenOptions::new()
                 .read(true)
                 .custom_flags(O_NOFOLLOW | O_DIRECTORY)
-                .open(&current);
-            match existing {
-                Ok(handle) => drop(handle),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    std::fs::create_dir(&current)
-                        .map_err(|create_error| open_error(&current, root, create_error))?;
-                    let handle = std::fs::OpenOptions::new()
-                        .read(true)
-                        .custom_flags(O_NOFOLLOW | O_DIRECTORY)
-                        .open(&current)
-                        .map_err(|open_failure| open_error(&current, root, open_failure))?;
-                    drop(handle);
-                }
-                Err(error) => return Err(open_error(&current, root, error)),
-            }
+                .open(&current)
+                .map_err(|error| open_error(&current, root, error))?;
+            drop(handle);
         }
         current.push(last);
         std::fs::OpenOptions::new()
@@ -553,6 +542,26 @@ mod hardening_tests {
         assert!(
             !dir.join("report.txt").exists(),
             "the write must not land outside the root through a symlinked component"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A missing parent is a refusal, not an invitation to create it, because
+    /// creating one would follow a planted symlink.
+    #[test]
+    #[cfg(unix)]
+    fn a_missing_parent_is_refused_rather_than_created() {
+        let dir = scratch("missing-parent");
+        let root = dir.join("root");
+        std::fs::create_dir_all(&root).expect("root");
+        let result = create_new_checked(&root, Path::new("absent/report.txt"));
+        assert!(
+            result.is_err(),
+            "a missing parent must be refused, not created through a link; got {result:?}"
+        );
+        assert!(
+            !root.join("absent").exists(),
+            "no directory may be created on the caller's behalf"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
