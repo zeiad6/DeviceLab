@@ -27,7 +27,8 @@ use devicelab_intelligence_engine::analyze;
 use devicelab_orchestrator::{Orchestrator, RunConfig};
 use devicelab_plugin_api::{PluginError, TrustStore};
 use devicelab_reporting_engine::{
-    Report, ReportError, ReportFormat, ReportInput, compute_fingerprint,
+    Report, ReportError, ReportFormat, ReportInput, VERIFYING_KEY_LEN, VerifyingKey,
+    canonical_report_bytes, compute_fingerprint,
 };
 use devicelab_scoring_engine::assess;
 use devicelab_security::{SecurityError, redact_serial, safe_join};
@@ -90,6 +91,38 @@ pub enum Commands {
     Verify {
         /// Path to a JSON report.
         file: PathBuf,
+        /// Print a machine-readable result.
+        #[arg(long)]
+        json: bool,
+        /// Publisher signature envelope produced by `devicelab sign-report`.
+        ///
+        /// When given, authenticity is checked as well as integrity, and the
+        /// command fails closed if the envelope does not verify. Without it the
+        /// report is reported as unsigned; an unsigned report is never described
+        /// as authentic.
+        #[arg(long, value_name = "FILE")]
+        publisher: Option<PathBuf>,
+        /// Publishing key: 64 hex characters, or `@path` to read them from a file.
+        #[arg(long, value_name = "HEX|@FILE")]
+        publisher_key: Option<String>,
+        /// Issuer the envelope must name, e.g. `ZeidexSoft Release Engineering`.
+        #[arg(long)]
+        issuer: Option<String>,
+    },
+    /// Sign a report as a publisher.
+    SignReport {
+        /// Path to a JSON report produced by `devicelab run`.
+        report: PathBuf,
+        /// Issuer identity recorded in the envelope.
+        #[arg(long)]
+        issuer: String,
+        /// Private signing key: 64 hex characters, or `@path` to read them from
+        /// a file written by `devicelab update keygen`.
+        #[arg(long, value_name = "HEX|@FILE")]
+        signing_key: String,
+        /// Write the envelope here instead of alongside the report.
+        #[arg(long)]
+        out: Option<PathBuf>,
         /// Print a machine-readable result.
         #[arg(long)]
         json: bool,
@@ -518,7 +551,26 @@ pub async fn run(cli: Cli) -> Result<i32, CliError> {
             db,
         } => run_inspection(&simulate, &mode, &out, &formats, db.as_deref()).await,
         Commands::Report { file, format, out } => render_report(&file, &format, out.as_deref()),
-        Commands::Verify { file, json } => verify_report(&file, json),
+        Commands::Verify {
+            file,
+            json,
+            publisher,
+            publisher_key,
+            issuer,
+        } => verify_report(
+            &file,
+            json,
+            publisher.as_deref(),
+            publisher_key.as_deref(),
+            issuer.as_deref(),
+        ),
+        Commands::SignReport {
+            report,
+            issuer,
+            signing_key,
+            out,
+            json,
+        } => sign_report(&report, &issuer, &signing_key, out.as_deref(), json),
         Commands::Definitions { out } => export_definitions(out.as_deref()),
         Commands::Runs { db, limit } => list_runs(&db, limit),
         Commands::Plugins { command } => match command {
@@ -1130,7 +1182,109 @@ fn render_report(path: &Path, format: &str, out: Option<&Path>) -> Result<i32, C
     Ok(0)
 }
 
-fn verify_report(path: &Path, as_json: bool) -> Result<i32, CliError> {
+/// Read a key given as hex or as `@path` to a file containing hex.
+///
+/// The path form is the one an operator should use: a key on a command line
+/// ends up in shell history and in process listings.
+fn read_key_material(value: &str, what: &str) -> Result<Vec<u8>, CliError> {
+    let trimmed = value.trim();
+    let hex = if let Some(path) = trimmed.strip_prefix('@') {
+        std::fs::read_to_string(path)?
+    } else {
+        trimmed.to_owned()
+    };
+    devicelab_update_engine::decode_hex(hex.trim(), what).map_err(CliError::from)
+}
+
+fn publisher_verifying_key(value: &str) -> Result<VerifyingKey, CliError> {
+    let bytes = read_key_material(value, "publisher key")?;
+    let array: [u8; VERIFYING_KEY_LEN] = bytes.try_into().map_err(|_| {
+        CliError::Usage(format!(
+            "publisher key must be exactly {VERIFYING_KEY_LEN} bytes of hex ({} characters)",
+            VERIFYING_KEY_LEN * 2
+        ))
+    })?;
+    VerifyingKey::from_bytes(&array).map_err(|error| {
+        CliError::Usage(format!(
+            "that is not a valid Ed25519 publishing key: {error}"
+        ))
+    })
+}
+
+fn sign_report(
+    path: &Path,
+    issuer: &str,
+    signing_key: &str,
+    out: Option<&Path>,
+    as_json: bool,
+) -> Result<i32, CliError> {
+    use devicelab_reporting_engine::{PublisherSignature, SigningKey};
+    let report = load_report(path)?;
+    if !report.verify() {
+        eprintln!(
+            "error: the report fingerprint does not match its content; refusing to sign a modified report"
+        );
+        return Ok(1);
+    }
+    let canonical = canonical_report_bytes(&report);
+    if canonical.is_empty() {
+        eprintln!("error: the report could not be serialised canonically");
+        return Ok(1);
+    }
+
+    let seed_bytes = read_key_material(signing_key, "private key")?;
+    let seed: [u8; 32] = seed_bytes.try_into().map_err(|_| {
+        CliError::Usage("private key must be exactly 32 bytes of hex (64 characters)".to_owned())
+    })?;
+    let key = SigningKey::from_bytes(&seed);
+    let signature: PublisherSignature =
+        devicelab_reporting_engine::sign_report(&canonical, report.schema, issuer, &key);
+
+    let envelope = signature.to_envelope_json()?;
+    let destination = out.map_or_else(
+        || {
+            let name = path.file_name().map_or_else(
+                || "report.json".into(),
+                |name| name.to_string_lossy().into_owned(),
+            );
+            path.with_file_name(format!("{name}.publisher.json"))
+        },
+        Path::to_path_buf,
+    );
+    std::fs::write(&destination, format!("{envelope}\n"))?;
+
+    if as_json {
+        let value = serde_json::json!({
+            "report": path.display().to_string(),
+            "envelope": destination.display().to_string(),
+            "issuer": signature.issuer,
+            "key_id": signature.key_id,
+            "schema_version": signature.schema_version,
+            "report_hash": signature.report_hash,
+            "signed_at": signature.signed_at.to_rfc3339(),
+        });
+        println!("{}", serde_json::to_string_pretty(&value)?);
+    } else {
+        println!("report:     {}", path.display());
+        println!("envelope:   {}", destination.display());
+        println!("issuer:     {}", signature.issuer);
+        println!("key id:     {}", signature.key_id);
+        println!("schema:     {}", signature.schema_version);
+        println!("report sha: {}", signature.report_hash);
+    }
+    Ok(0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_report(
+    path: &Path,
+    as_json: bool,
+    publisher_envelope: Option<&Path>,
+    publisher_key: Option<&str>,
+    issuer: Option<&str>,
+) -> Result<i32, CliError> {
+    use devicelab_reporting_engine::PublisherSignature;
+
     let report = load_report(path)?;
     let fingerprint_ok = report.verify();
     let recomputed = compute_fingerprint(&report);
@@ -1142,10 +1296,40 @@ fn verify_report(path: &Path, as_json: bool) -> Result<i32, CliError> {
     }
     let chain_verification = chain.verify();
     let manifest_ok = chain.manifest_hash() == report.evidence_manifest_hash;
-    let valid = fingerprint_ok && chain_verification.valid && manifest_ok;
+    let integrity_ok = fingerprint_ok && chain_verification.valid && manifest_ok;
+
+    // Authenticity is only attempted when the caller asks for it. Without an
+    // envelope the report is unsigned, and unsigned is never "authentic".
+    let (authentic, publisher_error) = match (publisher_envelope, publisher_key, issuer) {
+        (Some(envelope), Some(key), Some(expected_issuer)) => {
+            let verifying_key = publisher_verifying_key(key)?;
+            let text = std::fs::read_to_string(envelope)?;
+            let signature = PublisherSignature::from_envelope_json(&text)?;
+            let canonical = canonical_report_bytes(&report);
+            let result = devicelab_reporting_engine::verify_report(
+                &canonical,
+                report.schema,
+                expected_issuer,
+                Some(&signature),
+                &verifying_key,
+            );
+            match result {
+                Ok(()) => (true, None),
+                Err(error) => (false, Some(error.to_string())),
+            }
+        }
+        (None, None, None) => (false, None),
+        _ => {
+            return Err(CliError::Usage(
+                "publisher verification needs all three of --publisher, --publisher-key and --issuer".to_owned(),
+            ));
+        }
+    };
+    let publisher_checked = publisher_envelope.is_some();
+    let valid = integrity_ok && (!publisher_checked || authentic);
 
     if as_json {
-        let value = serde_json::json!({
+        let mut value = serde_json::json!({
             "valid": valid,
             "report_id": report.report_id,
             "fingerprint_stored": report.fingerprint,
@@ -1156,6 +1340,15 @@ fn verify_report(path: &Path, as_json: bool) -> Result<i32, CliError> {
             "evidence_records": chain.len(),
             "simulation": report.simulation,
         });
+        if publisher_checked {
+            value["publisher_checked"] = serde_json::json!(true);
+            value["publisher_authentic"] = serde_json::json!(authentic);
+        } else {
+            value["publisher_checked"] = serde_json::json!(false);
+            value["publisher_authentic"] = serde_json::json!(serde_json::Value::Null);
+            value["publisher_note"] =
+                serde_json::json!("unsigned: no publisher signature was supplied");
+        }
         println!("{}", serde_json::to_string_pretty(&value)?);
     } else {
         println!("Report ID: {}", report.report_id);
@@ -1177,6 +1370,16 @@ fn verify_report(path: &Path, as_json: bool) -> Result<i32, CliError> {
         println!(
             "evidence manifest: {}",
             if manifest_ok { "VALID" } else { "MISMATCH" }
+        );
+        println!(
+            "publisher: {}",
+            if !publisher_checked {
+                "UNSIGNED (no envelope supplied; not an authenticity claim)".to_owned()
+            } else if authentic {
+                "AUTHENTIC".to_owned()
+            } else {
+                format!("REFUSED ({})", publisher_error.unwrap_or_default())
+            }
         );
         if report.simulation {
             println!("note: this report was produced by the simulator");
@@ -2439,6 +2642,141 @@ mod tests {
         if let Some(serial) = serial {
             assert!(serial.starts_with("****"));
         }
+    }
+
+    /// A signed report verifies as authentic, and an unsigned one is reported
+    /// as unsigned rather than as authentic.
+    #[tokio::test]
+    async fn sign_report_then_verify_authenticates_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("reports");
+        let cli = parse(&[
+            "devicelab",
+            "run",
+            "--simulate",
+            "healthy-laptop",
+            "--out",
+            out.to_str().unwrap(),
+            "--format",
+            "json",
+        ]);
+        assert_eq!(run(cli).await.unwrap(), 0);
+        let json_path = std::fs::read_dir(&out)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .unwrap();
+
+        // A throwaway key, never committed: 32 bytes of hex, the format
+        // `devicelab update keygen` writes.
+        let key_file = dir.path().join("publisher.key");
+        std::fs::write(&key_file, "11".repeat(32)).unwrap();
+        let issuer = "ZeidexSoft Release Engineering";
+
+        let sign = parse(&[
+            "devicelab",
+            "sign-report",
+            json_path.to_str().unwrap(),
+            "--issuer",
+            issuer,
+            "--signing-key",
+            &format!("@{}", key_file.display()),
+            "--json",
+        ]);
+        assert_eq!(run(sign).await.unwrap(), 0);
+
+        let envelope = json_path.with_file_name(format!(
+            "{}.publisher.json",
+            json_path.file_name().unwrap().to_string_lossy()
+        ));
+        assert!(envelope.exists(), "the envelope must be written");
+        let envelope_text = std::fs::read_to_string(&envelope).unwrap();
+        assert!(envelope_text.contains("key_id"), "{envelope_text}");
+
+        // The public half: derive it from the same seed the way the engine does,
+        // so the test never needs a second key file.
+        let public = devicelab_update_engine::public_key_for(&{
+            let mut seed = [0u8; 32];
+            seed.copy_from_slice(&[0x11u8; 32]);
+            seed
+        });
+
+        let good = parse(&[
+            "devicelab",
+            "verify",
+            json_path.to_str().unwrap(),
+            "--publisher",
+            envelope.to_str().unwrap(),
+            "--publisher-key",
+            &public,
+            "--issuer",
+            issuer,
+            "--json",
+        ]);
+        assert_eq!(run(good).await.unwrap(), 0);
+
+        // A different issuer must be refused, even with the right key.
+        let wrong_issuer = parse(&[
+            "devicelab",
+            "verify",
+            json_path.to_str().unwrap(),
+            "--publisher",
+            envelope.to_str().unwrap(),
+            "--publisher-key",
+            &public,
+            "--issuer",
+            "Someone Else",
+            "--json",
+        ]);
+        assert_eq!(run(wrong_issuer).await.unwrap(), 1);
+
+        // A different key must be refused too.
+        let wrong_key = parse(&[
+            "devicelab",
+            "verify",
+            json_path.to_str().unwrap(),
+            "--publisher",
+            envelope.to_str().unwrap(),
+            "--publisher-key",
+            &devicelab_update_engine::public_key_for(&{
+                let mut seed = [0u8; 32];
+                seed.copy_from_slice(&[0x22u8; 32]);
+                seed
+            }),
+            "--issuer",
+            issuer,
+            "--json",
+        ]);
+        assert_eq!(run(wrong_key).await.unwrap(), 1);
+
+        // Without an envelope the report is unsigned, and unsigned is not a
+        // failure of integrity: the command still succeeds on integrity alone.
+        let unsigned = parse(&["devicelab", "verify", json_path.to_str().unwrap(), "--json"]);
+        assert_eq!(run(unsigned).await.unwrap(), 0);
+
+        // A modified report must not be signed at all.
+        let report_text = std::fs::read_to_string(&json_path).unwrap();
+        let mut tampered: serde_json::Value = serde_json::from_str(&report_text).unwrap();
+        if let Some(object) = tampered.as_object_mut() {
+            object.insert("fingerprint".to_owned(), serde_json::json!("deadbeef"));
+        }
+        let tampered_path = dir.path().join("tampered.json");
+        std::fs::write(
+            &tampered_path,
+            serde_json::to_string_pretty(&tampered).unwrap(),
+        )
+        .unwrap();
+        let refuse = parse(&[
+            "devicelab",
+            "sign-report",
+            tampered_path.to_str().unwrap(),
+            "--issuer",
+            issuer,
+            "--signing-key",
+            &format!("@{}", key_file.display()),
+        ]);
+        assert_eq!(run(refuse).await.unwrap(), 1);
     }
 
     #[tokio::test]

@@ -18,6 +18,7 @@ pub use charts::{
     render_charts, render_charts_html, render_series_chart,
 };
 pub use chromium::{chromium_available, chromium_binary};
+pub use ed25519_dalek::{SigningKey, VerifyingKey};
 pub use pdf::pdf_safe;
 pub use publisher::{
     KEY_ID_LEN, PUBLISHER_SIGNATURE_VERSION, PublisherSignature, SIGNATURE_LEN, VERIFYING_KEY_LEN,
@@ -172,17 +173,27 @@ impl Report {
 /// SHA-256 over the canonical JSON of the report with `fingerprint` removed.
 #[must_use]
 pub fn compute_fingerprint(report: &Report) -> String {
+    sha256_hex(&canonical_report_bytes(report))
+}
+
+/// Canonical bytes a publisher signature covers.
+///
+/// The same bytes the fingerprint is hashed from: the report serialised
+/// canonically with its own `fingerprint` field removed. A signer and a
+/// verifier that disagree about these bytes would fail for a formatting reason
+/// instead of an authentication one, so both paths use this single function.
+#[must_use]
+pub fn canonical_report_bytes(report: &Report) -> Vec<u8> {
     let mut value = match serde_json::to_value(report) {
         Ok(value) => value,
-        Err(_) => return String::new(),
+        Err(_) => return Vec::new(),
     };
     if let Some(object) = value.as_object_mut() {
         object.remove("fingerprint");
     }
-    match canonical_json(&value) {
-        Ok(json) => sha256_hex(json.as_bytes()),
-        Err(_) => String::new(),
-    }
+    canonical_json(&value)
+        .map(|json| json.into_bytes())
+        .unwrap_or_default()
 }
 
 /// Output formats supported in this build.

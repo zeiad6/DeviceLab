@@ -43,11 +43,40 @@ about authenticity.
 (sign → verify round trip, tampered bytes, recomputed binding, wrong key,
 key-id mismatch, schema mismatch, issuer mismatch, unsigned, unsupported
 version, malformed hex, envelope round trip, deterministic Ed25519, stable
-attestation, canonical escaped claims). It is **`IMPLEMENTED_NOT_VERIFIED` at
-the publisher/CLI level**: no publisher key exists in this repository, the same
-`BLOCKED_WITH_REASON` blocker as the update trust root applies, and no signed
-release artefact has been produced. No private key material is committed, and
-the tests derive throwaway seeds from labels only.
+attestation, canonical escaped claims). **No publisher key is pinned anywhere**,
+so a DeviceLab build does not authenticate its own reports: the owner must still
+supply a key. No private key material is committed, and the tests derive
+throwaway seeds from labels only.
+
+### Using it from the CLI
+
+```bash
+# 1. Generate a publisher key OFF THIS MACHINE's history and keep it offline.
+#    `devicelab update keygen` writes a 0600 seed and prints the public half;
+#    use a DIFFERENT key for publishing reports than for update signing.
+devicelab update keygen --out ./publisher.key
+
+# 2. Sign a report (refuses a report whose fingerprint does not match).
+devicelab sign-report report.json \
+  --issuer "ZeidexSoft Release Engineering" \
+  --signing-key @./publisher.key
+
+# 3. Verify integrity AND authenticity with the public key.
+devicelab verify report.json \
+  --publisher report.json.publisher.json \
+  --publisher-key <PUBLIC-HEX> \
+  --issuer "ZeidexSoft Release Engineering"
+```
+
+`--signing-key` and `--publisher-key` accept `@path` to read hex from a file,
+which is the recommended form: a key on a command line lands in shell history
+and process listings. `sign-report` refuses to sign a report whose fingerprint
+does not match, so a modified report can never be given a fresh envelope.
+`verify` without `--publisher` prints `publisher: UNSIGNED` and still succeeds on
+integrity — an unsigned report is reported as unsigned, never as authentic.
+Exit codes: `0` when everything asked for passes, `1` when any checked property
+fails. `--json` adds `publisher_checked`, `publisher_authentic` and, when
+unchecked, a note that the report is unsigned.
 
 ## Charts
 

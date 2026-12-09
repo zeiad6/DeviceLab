@@ -209,11 +209,14 @@ listed as fixed unless a command or test in this repository exercised it.
     list that defaults to granting nothing. Design and the `wasmtime`/`wasmer`/
     `extism`/native-isolation cost comparison are in
     [security/PLUGIN_SANDBOX_DESIGN.md](security/PLUGIN_SANDBOX_DESIGN.md).
-53a. **Report authenticity is engine-verified but publisher-unverified.** The
-    Ed25519 report signature envelope is implemented and tested, but no
-    publisher key exists in this repository and none is pinned, exactly like the
-    update trust root. A `devicelab verify` result therefore proves integrity,
-    not who produced the report.
+53a. **Report authenticity is engine- and CLI-tested but publisher-unverified.**
+    The Ed25519 report signature envelope is implemented and exercised end to
+    end from the CLI (`devicelab sign-report` + `devicelab verify --publisher
+    --publisher-key --issuer`), and the wrong-key and wrong-issuer paths were
+    run for real. No publisher key is pinned in this repository and none is
+    built in, exactly like the update trust root, so a DeviceLab build does not
+    authenticate its own reports until the owner pins a publishing key. Use a
+    different key for report publishing than for update signing.
 54. **The update trust root has no pinned production key.** `trust.json`
     contains `public_key: null`, so the official channel fails closed with exit
     2. A production key must be generated offline and pinned by the owner before

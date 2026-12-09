@@ -54,6 +54,14 @@ has been created or signed; versions below describe repository states.
   (`MAX_MANIFEST_BYTES`, `MAX_TRUST_BYTES`), and the downloader refuses a
   response that declares more bytes than the pinned length before writing a
   body byte.
+- **CLI publisher signing**: `devicelab sign-report` writes the envelope beside
+  the report and refuses a report whose fingerprint does not match;
+  `devicelab verify --publisher --publisher-key --issuer` checks authenticity in
+  addition to integrity and prints `UNSIGNED` (not authentic) when no envelope is
+  supplied. Keys are accepted as hex or as `@path`; `canonical_report_bytes()` is
+  the single source of the signed bytes, so signer and verifier cannot disagree
+  about them. No publisher key is pinned, so a build does not authenticate its
+  own reports.
 - Linux depth: per-slot SMBIOS Type 17 decoding (locator, bank, part number,
   manufacturer, configured clock, voltage, ECC), NVMe error-log/available
   spare/critical-warning/data-units fields, DRM refresh range and EDID panel

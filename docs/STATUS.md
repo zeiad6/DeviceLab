@@ -32,7 +32,7 @@ code.
 | Intelligence rules | Done | 9 deterministic rules, AR/EN findings |
 | Reporting engine | Done | JSON, HTML (RTL+QR), CSV, native PDF, Chromium PDF preference for shaped scripts, XLSX with five sheets |
 | Report fingerprint | Done | canonical-JSON SHA-256, `verify` command |
-| Report publisher signature | Partial | engine-level Ed25519 envelope with fail-closed verification, tested; no publisher key pinned, so CLI/publisher path `IMPLEMENTED_NOT_VERIFIED` |
+| Report publisher signature | Partial | `sign-report` + `verify --publisher/--publisher-key/--issuer` implemented and exercised end to end with a real throwaway key (AUTHENTIC / UNSIGNED / REFUSED all observed); no publisher key pinned, so a build does not authenticate its own reports |
 | Localisation | Done | Fluent engine, 180 keys, 16 locales at 100% key coverage; EN/AR reviewed, 14 Draft pending native review |
 | Evidence-grounded AI | Partial | closed evidence package, schema validation, model-id repair, deterministic fallback; manifest pins two real GGUF files; no weights bundled |
 | Model acquisition and serving | Done | `ai pull` resumes and verifies; `ai serve` supervises `llama-server` with health deadline and kill-on-drop; 3B licence gate |
