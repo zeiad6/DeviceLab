@@ -7,12 +7,22 @@
 
 use std::fmt::Write as _;
 
+mod charts;
 mod chromium;
 mod pdf;
+mod publisher;
 mod xlsx;
 
+pub use charts::{
+    Chart, MIN_SERIES_SAMPLES, MeasurementSeries, NO_SERIES_MARKER, measurement_series,
+    render_charts, render_charts_html, render_series_chart,
+};
 pub use chromium::{chromium_available, chromium_binary};
 pub use pdf::pdf_safe;
+pub use publisher::{
+    KEY_ID_LEN, PUBLISHER_SIGNATURE_VERSION, PublisherSignature, SIGNATURE_LEN, VERIFYING_KEY_LEN,
+    attestation, key_fingerprint, sign_report, verify_report,
+};
 
 use chrono::{DateTime, Utc};
 use devicelab_common::{
@@ -223,6 +233,28 @@ impl ReportFormat {
 pub enum ReportError {
     #[error("serialisation failed: {0}")]
     Serialise(#[from] serde_json::Error),
+    /// No publisher signature was supplied. A report without a signature is
+    /// unauthenticated, never "verified without a signature".
+    #[error("report is unsigned: no publisher signature was supplied")]
+    Unsigned,
+    /// Envelope version this build does not know how to interpret.
+    #[error("unsupported publisher signature version {0}")]
+    UnsupportedSignatureVersion(u32),
+    /// Signature or key material is not the encoding this build expects.
+    #[error("malformed publisher signature: {0}")]
+    MalformedSignature(String),
+    /// The signature does not verify under the given publishing key.
+    #[error("wrong key: {0}")]
+    WrongKey(String),
+    /// The envelope names a different key fingerprint than the key offered.
+    #[error("publisher key id mismatch: expected {expected}, envelope says {found}")]
+    KeyIdMismatch { expected: String, found: String },
+    /// The envelope covers a different report schema version.
+    #[error("report schema mismatch: expected {expected}, envelope says {found}")]
+    SchemaMismatch { expected: u32, found: u32 },
+    /// The envelope names a different issuer.
+    #[error("publisher issuer mismatch: expected {expected}, envelope says {found}")]
+    IssuerMismatch { expected: String, found: String },
     #[error("IO failed: {0}")]
     Io(#[from] std::io::Error),
     #[error("PDF rendering failed: {0}")]
@@ -471,6 +503,13 @@ th {{ background:#f0f0ec; }}
 .sev-low {{ border-color:#4a4a8a; }}
 .sev-safe {{ border-color:var(--pass); }}
 footer {{ margin-top:28px; display:flex; gap:18px; align-items:center; flex-wrap:wrap; }}
+ .chart {{ margin:12px 0; }}
+ .chart svg {{ width:100%; height:auto; background:var(--card); border:1px solid #e3e3df; border-radius:12px; }}
+ .chart-line {{ fill:none; stroke:var(--ink); stroke-width:2; }}
+ .chart-dot {{ fill:var(--ink); }}
+ .chart-axis {{ stroke:#d8d8d2; stroke-width:1; }}
+ .chart-tick {{ font-size:10px; fill:var(--muted); }}
+ .chart-caption {{ font-size:11px; fill:var(--muted); }}
 code {{ overflow-wrap:anywhere; }}
 </style>
 </head>
@@ -499,6 +538,7 @@ code {{ overflow-wrap:anywhere; }}
 <h2>نتائج الاختبارات / Test outcomes</h2>
 <table><thead><tr><th>Test</th><th>Status</th><th>Component</th><th>Confidence</th><th>Duration (ms)</th><th>Notes</th></tr></thead>
 <tbody>{outcome_rows}</tbody></table>
+{chart_section}
 {excluded_rows}
 {notes_html}
 <section class="card">
@@ -549,6 +589,7 @@ code {{ overflow-wrap:anywhere; }}
                 finding_cards
             },
             outcome_rows = outcome_rows,
+            chart_section = render_charts_html(self),
             excluded_rows = excluded_rows,
             notes_html = notes_html,
             fingerprint = escape_html(&self.fingerprint),

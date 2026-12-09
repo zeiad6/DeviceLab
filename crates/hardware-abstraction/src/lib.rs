@@ -122,6 +122,13 @@ pub trait HardwareProvider: Send + Sync {
         Err(HalError::unsupported("SMART health data"))
     }
 
+    /// Fan rotation speeds, when the platform exposes them. A fanless device
+    /// returns an error or an empty list; a stopped fan is reported, never
+    /// inferred from temperature.
+    fn fans(&self) -> Result<Vec<FanReading>, HalError> {
+        Err(HalError::unsupported("fan sensors"))
+    }
+
     fn network(&self) -> Result<Vec<NetworkInterface>, HalError> {
         Err(HalError::unsupported("network interfaces"))
     }

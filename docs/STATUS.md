@@ -32,12 +32,13 @@ code.
 | Intelligence rules | Done | 9 deterministic rules, AR/EN findings |
 | Reporting engine | Done | JSON, HTML (RTL+QR), CSV, native PDF, Chromium PDF preference for shaped scripts, XLSX with five sheets |
 | Report fingerprint | Done | canonical-JSON SHA-256, `verify` command |
+| Report publisher signature | Partial | engine-level Ed25519 envelope with fail-closed verification, tested; no publisher key pinned, so CLI/publisher path `IMPLEMENTED_NOT_VERIFIED` |
 | Localisation | Done | Fluent engine, 180 keys, 16 locales at 100% key coverage; EN/AR reviewed, 14 Draft pending native review |
 | Evidence-grounded AI | Partial | closed evidence package, schema validation, model-id repair, deterministic fallback; manifest pins two real GGUF files; no weights bundled |
 | Model acquisition and serving | Done | `ai pull` resumes and verifies; `ai serve` supervises `llama-server` with health deadline and kill-on-drop; 3B licence gate |
 | SQLite database | Partial | 15 tables, v1→v2 migration, run/assessment/report/audit; `users`, `benchmark_records`, `reference_profiles` and `device_components` remain unpopulated |
 | Security primitives | Done | safe join, sanitisation, redaction, audit chain |
-| Plugin verification | Partial | manifests + Ed25519 + API version + entrypoint hash; no execution or sandbox |
+| Plugin verification | Partial | manifests + Ed25519 + API version + entrypoint hash + signed capability declarations (default-deny); no execution or sandbox |
 | Update verification | Done | signature-before-parse, channels, `minimum_from`, artifact SHA-256+length, fail-closed trust root |
 | Update download/install | Done | resumable hash-pinned download, guarded extraction, `versions/<version>/`, atomic `install.json`, rollback and history; no production key pinned |
 | Linux adapter | Partial | real procfs/sysfs/DMI, cpufreq, EDAC, optional `smartctl --json`, bounded thermal; no VRAM, refresh rate or NVMe error-log decoding |
@@ -63,11 +64,16 @@ code.
 
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: clean.
-- `cargo test --workspace --locked`: **313 passed, 0 failed** across
-  22 test binaries; 21 doc-test targets ran 0 tests.
+- `cargo test --workspace --locked`: **356 passed, 0 failed** across
+  22 test binaries; 21 doc-test targets ran 0 tests. The 0.4 round added
+  43 tests: 15 plugin capability declarations, 14 publisher-signature
+  envelope tests, 6 chart tests, 3 update/oversize/secret-hygiene tests,
+  2 downloader transfer-cap tests, 2 benchmark honesty tests and 1 fan-profile
+  simulator test. All 43 are listed by name in the audit report.
 - Release build: `target/release/devicelab`, version `devicelab 0.3.0`,
-  10,639,840 bytes, SHA-256 `5e9bcb95f814961df3d855238d84fa008c6732abf9b86769d1eebf17de6f3c7c` — an identifier for one local
-  build, not a published checksum.
+  10,705,376 bytes, SHA-256 recorded in the run log — an identifier for one
+  local build, not a published checksum. The earlier 10,639,840-byte build is
+  superseded by the 0.4 changes; both are local identifiers only.
 - Packages: see [PACKAGING.md](PACKAGING.md) for exact sizes and hashes
   (built at commit `24f0538`). Two consecutive runs produced byte-identical
   `.tar.gz`, `.deb`, `.rpm`, SBOM and `SHA256SUMS`; each run exited 0 and

@@ -28,6 +28,50 @@ has been created or signed; versions below describe repository states.
 - Reconcile verified pull request checks, platform compile checks, update
   download/install implementation, current 0.3.0 baseline, and release blockers
   in living documentation.
+- Resolve the git/release state contradiction with
+  `docs/audit/GIT_BRANCH_AND_RELEASE_AUDIT.md`: `feat/0.3-instrument-console`
+  is merged (PR #1), PR #3 is the open audit branch, no tags, no releases.
+
+### Added (0.4 round, unreleased)
+
+- **Report publisher signature envelope** (`crates/reporting-engine/src/publisher.rs`):
+  Ed25519 over a canonical `issuer`/`report_hash`/`schema_version` claim, with
+  fail-closed verification that distinguishes `Unsigned`, `WrongKey`,
+  `KeyIdMismatch`, `SchemaMismatch`, `IssuerMismatch`, `MalformedSignature` and
+  `UnsupportedSignatureVersion`. No publisher key is pinned, so this is
+  engine-tested only. No private key material is committed.
+- **Charts from measured series only** (`crates/reporting-engine/src/charts.rs`):
+  at least two real samples of the same named quantity, no interpolation,
+  `NO_SERIES_MARKER` when no series exists, values keep round-trip precision.
+- **Signed plugin capability declarations, default-deny** (`crates/plugin-api`):
+  `filesystem.read:<relative-path>`, `network`, `process`, `measurement.read`;
+  strict parsing; omitted from signed bytes when empty so pre-0.4 manifests
+  still verify; `CapabilityPolicy` grants nothing by default. Plugin execution
+  and a sandbox remain `NOT_IMPLEMENTED` (see
+  `docs/security/PLUGIN_SANDBOX_DESIGN.md`; `wasmtime`/`wasmer`/`extism`/
+  native isolation were costed and deferred).
+- Update manifests and trust roots are now size-bounded before deserialisation
+  (`MAX_MANIFEST_BYTES`, `MAX_TRUST_BYTES`), and the downloader refuses a
+  response that declares more bytes than the pinned length before writing a
+  body byte.
+- Linux depth: per-slot SMBIOS Type 17 decoding (locator, bank, part number,
+  manufacturer, configured clock, voltage, ECC), NVMe error-log/available
+  spare/critical-warning/data-units fields, DRM refresh range and EDID panel
+  details, and hwmon `fan*_input` readings with a conservative `fans()` default.
+- Windows and macOS adapters fill the new fields as explicit `None` — those
+  interfaces are not probed today, so nothing is claimed.
+
+### Fixed (0.4 round)
+
+- A benchmark budget that expired before the first chunk could publish a zero
+  throughput or abort the suite; both measurement paths now guarantee at least
+  one iteration per worker, and an empty sample set is refused instead of
+  becoming a `0.0` metric.
+- Chart display rounded measured samples to one decimal, silently turning
+  78.25 into 78.2; sample values now keep their round-trip precision.
+- Publisher claim bytes are serialised canonically (sorted keys) so a valid
+  signature cannot fail for a formatting reason; the tamper test now covers
+  both the hash-binding refusal and the cryptographic refusal.
 - `CI` package verification no longer uses `grep -q` in `pipefail` producer
   pipelines; full output is read while matching output is sent to `/dev/null`.
   This avoids `SIGPIPE` from `dpkg-deb`, `rpm`, and `tar`.

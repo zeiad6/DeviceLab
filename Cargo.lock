@@ -783,6 +783,7 @@ dependencies = [
  "devicelab-i18n",
  "devicelab-intelligence-engine",
  "devicelab-scoring-engine",
+ "ed25519-dalek",
  "printpdf",
  "qrcode",
  "rust_xlsxwriter",

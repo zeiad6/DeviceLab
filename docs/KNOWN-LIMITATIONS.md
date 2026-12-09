@@ -98,12 +98,21 @@ listed as fixed unless a command or test in this repository exercised it.
     are correct only through headless Chromium. If Chromium or an
     Arabic-capable font is absent, the writer falls back and records the reason
     instead of silently claiming shaped output.
-29. **No charts in reports.** Tables and KPIs only.
+29. **Charts exist only where a measured series exists.** A chart is drawn
+    only when the report carries at least two real samples of the same named
+    quantity (thermal samples over the bounded load, repeated benchmark
+    samples, a battery capacity series over time). Nothing is interpolated,
+    smoothed or trend-fitted, a single sample gets no chart, and a report
+    without a series prints `NO_SERIES_MARKER` instead of an empty frame.
+    Displayed sample values keep their round-trip precision.
 30. **QR code encodes a local verification URI**, not a cloud lookup. No online
     verification service exists.
 31. **Fingerprint is integrity, not authenticity.** Anyone who rewrites the whole
-    report can recompute it. Publisher signing of reports is not implemented;
-    update manifests are.
+    report can recompute it. A publisher-signature envelope now exists at the
+    engine level (see [REPORTS.md](REPORTS.md)), but no publisher key is pinned
+    and the CLI has no signing workflow, so the practical guarantee today is
+    still integrity only. Update manifests are the signed path, and they too
+    fail closed without a pinned key.
 32. **Report language** is bilingual Arabic/English in HTML; CSV headers are
     English-only and JSON keeps Arabic/English text fields. PDF language
     coverage depends on the chosen path and installed fonts.
@@ -195,8 +204,16 @@ listed as fixed unless a command or test in this repository exercised it.
 ## Security and updates
 
 53. **Plugins are verified but not executed.** No IPC process boundary, no
-    sandbox. The CLI only checks a manifest, API version, entrypoint hash and
-    Ed25519 signature.
+    sandbox, no native or WASM runtime. The CLI checks a manifest, API version,
+    entrypoint hash, Ed25519 signature and, since 0.4, a signed capability
+    list that defaults to granting nothing. Design and the `wasmtime`/`wasmer`/
+    `extism`/native-isolation cost comparison are in
+    [security/PLUGIN_SANDBOX_DESIGN.md](security/PLUGIN_SANDBOX_DESIGN.md).
+53a. **Report authenticity is engine-verified but publisher-unverified.** The
+    Ed25519 report signature envelope is implemented and tested, but no
+    publisher key exists in this repository and none is pinned, exactly like the
+    update trust root. A `devicelab verify` result therefore proves integrity,
+    not who produced the report.
 54. **The update trust root has no pinned production key.** `trust.json`
     contains `public_key: null`, so the official channel fails closed with exit
     2. A production key must be generated offline and pinned by the owner before

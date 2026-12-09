@@ -43,6 +43,19 @@ pub use keygen::{SEED_LEN, generate_seed, write_seed_file};
 /// The only manifest schema this build understands.
 pub const MANIFEST_SCHEMA: u32 = 1;
 
+/// Largest manifest this build parses, in bytes.
+///
+/// A manifest must already be Ed25519-signed before it is parsed, so an
+/// oversized file is a denial-of-service attempt against the verifier (it is
+/// hashed whole, in memory) rather than a way to inject content. The bound is
+/// enforced before the JSON deserialiser sees the text; `docs/security/`
+/// INDEPENDENT_SECURITY_REVIEW.md records the residual in-memory cost of the
+/// signature check itself.
+pub const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
+
+/// Largest trust-root file this build parses, in bytes.
+pub const MAX_TRUST_BYTES: u64 = 64 * 1024;
+
 /// Everything that can go wrong while verifying an update.
 #[derive(Debug)]
 pub enum UpdateError {
@@ -68,6 +81,8 @@ pub enum UpdateError {
     MalformedSignature(String),
     /// The embedded trust root does not describe a usable key.
     InvalidTrust(String),
+    /// A manifest or trust file is larger than this build will parse.
+    Oversized(String),
     /// No release matches the requested version and platform.
     NoSuchRelease { version: String, platform: String },
     /// The artifact transfer failed before verification.
@@ -115,6 +130,7 @@ impl fmt::Display for UpdateError {
                 write!(f, "signature file is malformed: {reason}")
             }
             Self::InvalidTrust(reason) => write!(f, "trust root is unusable: {reason}"),
+            Self::Oversized(reason) => write!(f, "input is too large to parse: {reason}"),
             Self::NoSuchRelease { version, platform } => {
                 write!(f, "manifest has no release {version} for {platform}")
             }
@@ -273,6 +289,12 @@ impl Manifest {
     /// entry is rejected instead of being skipped, because silently ignoring
     /// an entry can hide the fact that a security fix was published.
     pub fn parse(source: &str) -> Result<Self, UpdateError> {
+        let bytes = source.len() as u64;
+        if bytes > MAX_MANIFEST_BYTES {
+            return Err(UpdateError::Oversized(format!(
+                "manifest is {bytes} bytes; this build parses at most {MAX_MANIFEST_BYTES}"
+            )));
+        }
         let manifest: Self = serde_json::from_str(source)?;
         manifest.validate()?;
         Ok(manifest)
@@ -496,6 +518,9 @@ pub fn public_key_for(seed: &[u8; 32]) -> String {
 }
 
 /// Verify the signature, then parse. The only safe order.
+///
+/// The byte-size bound in [`Manifest::parse`] is checked after the signature,
+/// so an oversized manifest is refused by the parser rather than deserialised.
 pub fn parse_verified(
     manifest_bytes: &[u8],
     signature_hex: &str,
@@ -610,6 +635,12 @@ impl TrustStore {
 
     /// Parse and check a trust root.
     pub fn parse(source: &str) -> Result<Self, UpdateError> {
+        let bytes = source.len() as u64;
+        if bytes > MAX_TRUST_BYTES {
+            return Err(UpdateError::Oversized(format!(
+                "trust root is {bytes} bytes; this build parses at most {MAX_TRUST_BYTES}"
+            )));
+        }
         let store: Self = serde_json::from_str(source)?;
         store.validate()?;
         Ok(store)
@@ -947,6 +978,77 @@ mod tests {
         assert!(trust.public_key.is_none());
         assert!(trust.notes.contains("No official release key exists yet"));
         assert!(TrustStore::parse(r#"{"schema":1,"key_id":"k","public_key":"00"}"#).is_err());
+    }
+
+    #[test]
+    fn an_oversized_manifest_is_refused_before_parsing() {
+        let mut big = release("0.3.0", Channel::Stable, "linux-aarch64");
+        big.notes = "x".repeat(MAX_MANIFEST_BYTES as usize + 64);
+        let bytes = manifest(vec![big]);
+        assert!(bytes.len() as u64 > MAX_MANIFEST_BYTES);
+
+        let error = Manifest::parse(&bytes).expect_err("must refuse");
+        assert!(matches!(error, UpdateError::Oversized(_)), "{error}");
+        // The reason must not echo megabytes of caller-supplied text.
+        assert!(error.to_string().len() < 200, "unbounded reason: {error}");
+
+        // A correct signature over oversized bytes is still refused before the
+        // JSON deserialiser runs: the bound sits between the two trust steps.
+        let (signature, public) = sign(bytes.as_bytes());
+        let error = parse_verified(bytes.as_bytes(), &signature, &public).expect_err("must refuse");
+        assert!(matches!(error, UpdateError::Oversized(_)), "{error}");
+    }
+
+    #[test]
+    fn nested_json_is_refused_without_recursing() {
+        // No member of this schema accepts a nested container: `schema` is a
+        // number and every other member is a scalar or a flat list, so a
+        // document that nests containers is refused as a shape error instead of
+        // being descended into.
+        let nested_schema = format!("{{\"schema\":{}{}}}", "[".repeat(4096), "]".repeat(4096));
+        let error = Manifest::parse(&nested_schema).expect_err("must refuse");
+        assert!(matches!(error, UpdateError::Json(_)), "{error}");
+        assert!(error.to_string().len() < 200, "unbounded reason: {error}");
+
+        // A document inside the byte cap that nests deeply in a member this
+        // schema does not define is refused for its shape and does not crash:
+        // serde_json skips unknown members without recursion.
+        let mut document = String::from("{\"unknown\":");
+        document.push_str(&"[".repeat(50_000));
+        document.push_str(&"]".repeat(50_000));
+        document.push('}');
+        assert!(document.len() <= MAX_MANIFEST_BYTES as usize);
+        let error = Manifest::parse(&document).expect_err("must refuse");
+        assert!(matches!(error, UpdateError::Json(_)), "{error}");
+    }
+
+    #[test]
+    fn error_messages_never_print_secret_material() {
+        let seed = generate_seed().expect("an ephemeral test seed");
+        let public = public_key_for(&seed);
+        let seed_hex = encode_hex(&seed);
+
+        let malformed_signature = verify_manifest(b"{}", "zz", &public).expect_err("bad hex");
+        let malformed_key =
+            verify_manifest(b"{}", &"00".repeat(64), "not-hex").expect_err("bad key hex");
+        let malformed_length =
+            verify_manifest(b"{}", &"00".repeat(63), &public).expect_err("bad length");
+        for error in [malformed_signature, malformed_key, malformed_length] {
+            let text = error.to_string();
+            assert!(!text.contains(&seed_hex), "seed leaked into: {text}");
+            assert!(!text.contains(&public), "key leaked into: {text}");
+            assert!(text.len() < 200, "unbounded error text: {text}");
+        }
+
+        // The keygen refusal path names the file it would have overwritten,
+        // never the bytes it was handed.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("release.seed");
+        write_seed_file(&path, &seed).expect("write the first seed");
+        let error = write_seed_file(&path, &seed).expect_err("must refuse");
+        let text = error.to_string();
+        assert!(!text.contains(&seed_hex), "seed leaked into: {text}");
+        assert!(text.contains("refusing to overwrite"), "{text}");
     }
 
     #[test]

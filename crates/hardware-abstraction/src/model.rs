@@ -1,5 +1,13 @@
 //! Data models exposed by every adapter. All quantities use base units:
 //! bytes, hertz, degrees Celsius, milliwatt-hours, millivolts.
+//!
+//! Every optional field is optional for a reason: it is the interface, not the
+//! value, that decides what an adapter can report. A `None` here means "the
+//! platform did not expose a documented source", and a diagnostic must report
+//! that as a coverage gap instead of substituting a default.
+//!
+//! Fields are only ever added: the report and evidence schemas are shared with
+//! stored records, so removing or retyping a field would invalidate them.
 
 use devicelab_common::{DeviceClass, Platform};
 use serde::{Deserialize, Serialize};
@@ -8,6 +16,9 @@ use serde::{Deserialize, Serialize};
 pub struct SystemInfo {
     pub manufacturer: Option<String>,
     pub model: Option<String>,
+    /// Collected for identity comparison. It is personal data: reports and
+    /// public output must redact it (see `devicelab_security::redact_serial`)
+    /// instead of printing the full value.
     pub serial: Option<String>,
     pub firmware: Option<String>,
     pub os: String,
@@ -28,19 +39,64 @@ pub struct CpuInfo {
     pub features: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// SMBIOS error-correction capability of the array a module sits in. Only the
+/// byte values documented in the SMBIOS specification are mapped; anything
+/// else stays [`Self::Unknown`] rather than being guessed into `Ecc`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MemoryErrorCorrection {
+    /// SMBIOS value 3: no error correction.
+    None,
+    /// SMBIOS value 4: parity.
+    Parity,
+    /// SMBIOS value 5: single-bit ECC.
+    SingleBitEcc,
+    /// SMBIOS value 6: multi-bit ECC.
+    MultiBitEcc,
+    /// SMBIOS value 7: CRC.
+    Crc,
+    /// SMBIOS reported an unmapped or unknown value.
+    Unknown,
+    /// SMBIOS value 5-7: single-bit ECC, multi-bit ECC or CRC.
+    Ecc,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct MemoryModule {
     pub size_bytes: u64,
     pub speed_mt_s: Option<u32>,
     pub slot: Option<String>,
     pub kind: Option<String>,
+    /// SMBIOS Type 17 device manufacturer (characters 8+).
+    pub manufacturer: Option<String>,
+    /// SMBIOS Type 17 part number (characters 8+).
+    pub part_number: Option<String>,
+    /// SMBIOS Type 17 bank locator string.
+    pub bank_locator: Option<String>,
+    /// SMBIOS Type 17 configured clock speed: what the firmware actually
+    /// trained the module at, which may be lower than `speed_mt_s`.
+    pub configured_mt_s: Option<u32>,
+    /// Configured module voltage in millivolts, when SMBIOS reports it.
+    pub voltage_mv: Option<u32>,
+    /// True only when SMBIOS reports an error-correcting array.
+    pub ecc: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct MemoryInfo {
     pub total_bytes: u64,
     pub modules: Vec<MemoryModule>,
     pub channels: Option<u8>,
+    /// SMBIOS Physical Memory Array (Type 16) field. `None` when no array
+    /// structure was decoded.
+    pub error_correction: Option<MemoryErrorCorrection>,
+    /// SMBIOS memory devices the firmware enumerates, empty slots included.
+    pub slots_total: Option<u32>,
+    /// Slots that reported a size.
+    pub slots_populated: Option<u32>,
+    /// Where the module list came from, so a synthetic entry is distinguishable
+    /// from a decoded one.
+    pub modules_source: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,8 +118,42 @@ pub struct SmartData {
     pub media_errors: Option<u64>,
     pub wear_percent_used: Option<f64>,
     pub reallocated_sectors: Option<u64>,
+    /// NVMe `num_err_log_entries`: entries persisted in the error log.
+    pub error_log_entries: Option<u64>,
+    /// NVMe available spare, percent. Drives report a spare threshold
+    /// separately, so this value alone is not a failure.
+    pub available_spare_percent: Option<f64>,
+    /// NVMe `critical_warning` bit field, raw. Bits are defined by NVMe 1.3+.
+    pub critical_warning_raw: Option<u8>,
+    /// NVMe data units written (1000 × 512-byte units). Absolute wear volume,
+    /// unlike `wear_percent_used`.
+    pub data_units_written: Option<u64>,
+    /// NVMe data units read.
+    pub data_units_read: Option<u64>,
     /// Where these values came from, e.g. `smartctl --json`.
     pub source: String,
+}
+
+impl SmartData {
+    /// NVMe critical warning bits, decoded. Only bits with a documented name
+    /// are returned; the raw value stays available for the report.
+    #[must_use]
+    pub fn critical_warnings(&self) -> Vec<&'static str> {
+        let Some(raw) = self.critical_warning_raw else {
+            return Vec::new();
+        };
+        [
+            (0x01, "spare space below threshold"),
+            (0x02, "temperature exceeded a critical threshold"),
+            (0x04, "device reliability degraded"),
+            (0x08, "media placed in read-only mode"),
+            (0x10, "volatile memory backup failed"),
+        ]
+        .iter()
+        .filter(|(bit, _)| raw & bit != 0)
+        .map(|(_, name)| *name)
+        .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -130,12 +220,37 @@ pub struct DisplayInfo {
     pub refresh_hz: Option<f32>,
     pub hdr: bool,
     pub name: Option<String>,
+    /// EDID descriptor range limits: the panel's declared refresh range. A
+    /// range is a capability statement, not a measurement of the active mode.
+    pub refresh_min_hz: Option<f32>,
+    pub refresh_max_hz: Option<f32>,
+    /// Preferred timing from EDID, when the connector exposes one.
+    pub preferred_refresh_hz: Option<f32>,
+    /// Connector signal depth from the DRM `bpc` attribute, when readable.
+    pub color_depth_bpc: Option<u32>,
+    /// Declared physical size in millimetres, from the EDID descriptor block.
+    pub physical_width_mm: Option<u32>,
+    pub physical_height_mm: Option<u32>,
+    /// Panel manufacturing year from the EDID descriptor, when declared. A
+    /// panel date is a *panel* date and says nothing about the rest of the
+    /// device, so it is reported separately from the device serial.
+    pub panel_manufactured_year: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ThermalReading {
     pub sensor: String,
     pub temp_c: f64,
+}
+
+/// One fan channel. Rotation speed is an observation about the cooling path,
+/// not a temperature; callers must not treat a low reading as a hardware fault
+/// because a fan can be deliberately idle at low temperature.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FanReading {
+    /// Sensor label as the kernel reports it, e.g. `cpu_fan` or `fan1`.
+    pub sensor: String,
+    pub rpm: u32,
 }
 
 /// One live frequency sample for a logical CPU.

@@ -2,15 +2,18 @@
 //!
 //! Every value comes from a documented kernel interface: `/proc/cpuinfo`,
 //! `/proc/meminfo`, `/proc/asound/cards`, `/sys/class/thermal`,
-//! `/sys/class/power_supply`, `/sys/block`, `/sys/class/net`,
-//! `/sys/class/drm` and DMI. Sources that are absent return an explicit
-//! [`HalError`] or `None`; nothing is guessed.
+//! `/sys/class/hwmon`, `/sys/class/power_supply`, `/sys/block`,
+//! `/sys/class/net`, `/sys/class/drm` and the DMI/SMBIOS tables.
+//! Sources that are absent return an explicit [`HalError`] or `None`; nothing
+//! is guessed.
 //!
-//! GPU memory size and display refresh rate are not exposed by the kernel
-//! interfaces used here, so they are reported as unknown. SMART is read with a
-//! bounded, read-only `smartctl --json` call when the binary and device node are
-//! accessible; otherwise the reason is reported and the test stays
-//! NOT_AVAILABLE. Nothing is guessed.
+//! Where the kernel does not publish a value it is left `None`. GPU VRAM comes
+//! from the amdgpu `mem_info_*` attributes when the driver exposes them;
+//! display refresh and panel details come from the DRM mode list and the raw
+//! EDID block; fan speeds come from the hwmon `fan*_input` files. SMART is read
+//! with a bounded, read-only `smartctl --json` call when the binary and device
+//! node are accessible; otherwise the reason is reported and the test stays
+//! NOT_AVAILABLE.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -20,9 +23,9 @@ use std::time::{Duration, Instant};
 use devicelab_common::{DeviceClass, Platform};
 use devicelab_hal::{
     AudioDevice, BatteryInfo, BatteryStatus, CoreFrequency, CpuFrequencyInfo, CpuInfo, DisplayInfo,
-    GpuInfo, HalError, HardwareProvider, LinkKind, MemoryErrorCounts, MemoryInfo, MemoryModule,
-    NetworkInterface, SmartData, StorageInfo, StorageKind, StorageSmart, SystemInfo,
-    ThermalReading,
+    FanReading, GpuInfo, HalError, HardwareProvider, LinkKind, MemoryErrorCorrection,
+    MemoryErrorCounts, MemoryInfo, MemoryModule, NetworkInterface, SmartData, StorageInfo,
+    StorageKind, StorageSmart, SystemInfo, ThermalReading,
 };
 
 /// Provider rooted at a filesystem prefix. Use [`LinuxProvider::new`] for the
@@ -78,6 +81,22 @@ impl LinuxProvider {
 
     fn read_trimmed(&self, relative: &str) -> Option<String> {
         self.read_optional(relative)
+    }
+
+    /// Read a binary kernel file. Unlike [`Self::read`] it does not fail when
+    /// the content is not UTF-8: an EDID block is raw bytes by design.
+    fn read_optional_bytes(&self, relative: &str) -> Option<Vec<u8>> {
+        std::fs::read(self.path(relative)).ok()
+    }
+
+    /// Read the SMBIOS structure table. `sysfs` exposes it as
+    /// `/sys/firmware/dmi/tables/DMI` (SMBIOS 2.x) or
+    /// `/sys/firmware/dmi/tables/smbios_entry_point` plus the 64-bit
+    /// equivalent; the entry point itself is not a structure table, so only
+    /// the `DMI` path is parsed here.
+    fn read_smbios_tables(&self) -> Result<Vec<u8>, HalError> {
+        self.read_optional_bytes("sys/firmware/dmi/tables/DMI")
+            .ok_or_else(|| HalError::read_failed("sys/firmware/dmi/tables/DMI", &"not readable"))
     }
 
     fn has_battery(&self) -> bool {
@@ -162,7 +181,95 @@ impl HardwareProvider for LinuxProvider {
 
     fn memory(&self) -> Result<MemoryInfo, HalError> {
         let text = self.read("proc/meminfo", "proc/meminfo")?;
-        Ok(parse_meminfo(&text))
+        let mut memory = parse_meminfo(&text);
+        // Preferred source: the SMBIOS Type 17 records give the real per-slot
+        // layout. When the DMI table is missing (restricted container, some
+        // arm64 boards) the total from /proc/meminfo stays and the module list
+        // is left empty rather than being filled with a synthetic entry.
+        if let Ok(table) = self.read_smbios_tables() {
+            let smbios = parse_smbios_memory(&table);
+            let populated: Vec<MemoryModule> = smbios
+                .devices
+                .iter()
+                .filter(|device| device.size_bytes > 0)
+                .map(|device| MemoryModule {
+                    size_bytes: device.size_bytes,
+                    speed_mt_s: device.speed_mt_s,
+                    slot: device.device_locator.clone(),
+                    kind: device.kind.clone(),
+                    manufacturer: device.manufacturer.clone(),
+                    part_number: device.part_number.clone(),
+                    bank_locator: device.bank_locator.clone(),
+                    configured_mt_s: device.configured_mt_s,
+                    voltage_mv: device.voltage_mv,
+                    ecc: smbios.ecc,
+                })
+                .collect();
+            if !populated.is_empty() {
+                memory.modules = populated;
+                memory.error_correction = smbios.error_correction;
+                memory.slots_total = Some(smbios.devices.len() as u32);
+                memory.slots_populated = Some(
+                    smbios
+                        .devices
+                        .iter()
+                        .filter(|device| device.size_bytes > 0)
+                        .count() as u32,
+                );
+                memory.modules_source =
+                    Some("SMBIOS Type 17 (/sys/firmware/dmi/tables/DMI)".to_owned());
+            }
+        }
+        Ok(memory)
+    }
+
+    fn fans(&self) -> Result<Vec<FanReading>, HalError> {
+        let hwmon = self.path("sys/class/hwmon");
+        let entries = std::fs::read_dir(&hwmon)
+            .map_err(|err| HalError::read_failed("sys/class/hwmon", &err))?;
+        let mut fans = Vec::new();
+        let mut seen = Vec::new();
+        for entry in entries.flatten() {
+            let directory = entry.path();
+            if !directory.is_dir() {
+                continue;
+            }
+            let chip = std::fs::read_to_string(directory.join("name"))
+                .ok()
+                .map(|text| text.trim().to_owned())
+                .unwrap_or_else(|| "hwmon".to_owned());
+            let Ok(files) = std::fs::read_dir(&directory) else {
+                continue;
+            };
+            for file in files.flatten() {
+                let name = file.file_name().to_string_lossy().into_owned();
+                if !name.starts_with("fan") || !name.ends_with("_input") {
+                    continue;
+                }
+                let Some(raw) = std::fs::read_to_string(file.path())
+                    .ok()
+                    .and_then(|text| text.trim().parse::<u32>().ok())
+                else {
+                    continue;
+                };
+                let channel = name.trim_start_matches("fan").trim_end_matches("_input");
+                let label = std::fs::read_to_string(directory.join(format!("fan{channel}_label")))
+                    .ok()
+                    .map(|text| text.trim().to_owned())
+                    .filter(|text| !text.is_empty());
+                let sensor = label.unwrap_or_else(|| format!("{chip} fan{channel}"));
+                if seen.contains(&sensor) {
+                    continue;
+                }
+                seen.push(sensor.clone());
+                fans.push(FanReading { sensor, rpm: raw });
+            }
+        }
+        if fans.is_empty() {
+            return Err(HalError::unavailable("hwmon fan inputs"));
+        }
+        fans.sort_by(|a, b| a.sensor.cmp(&b.sensor));
+        Ok(fans)
     }
 
     fn storage(&self) -> Result<Vec<StorageInfo>, HalError> {
@@ -260,7 +367,12 @@ impl HardwareProvider for LinuxProvider {
             gpus.push(GpuInfo {
                 vendor: vendor.map(str::to_owned),
                 model,
-                vram_bytes: None,
+                // amdgpu publishes exact VRAM through `mem_info_vram_total`;
+                // other drivers publish nothing comparable, so the field stays
+                // None instead of being estimated from the PCI BAR.
+                vram_bytes: self
+                    .read_trimmed(&format!("{base}/mem_info_vram_total"))
+                    .and_then(|value| value.parse::<u64>().ok()),
                 driver: self.read_trimmed(&format!("{base}/driver/module/version")),
                 pci_id: match (&vendor_id, &device_id) {
                     (Some(vendor), Some(device)) => Some(format!("{vendor}:{device}")),
@@ -285,19 +397,56 @@ impl HardwareProvider for LinuxProvider {
             if status.as_deref() != Some("connected") {
                 continue;
             }
-            let Some(mode) = self
-                .read_trimmed(&format!("sys/class/drm/{name}/modes"))
+            let modes = self.read_trimmed(&format!("sys/class/drm/{name}/modes"));
+            let Some(mode) = modes
+                .as_deref()
                 .and_then(|text| text.lines().next().map(str::to_owned))
             else {
                 continue;
             };
             if let Some((width, height)) = parse_drm_mode(&mode) {
+                // The first line of `modes` is the preferred mode, so its rate
+                // is the preferred refresh; every declared mode bounds the
+                // range. An explicit `-<rate>` suffix is the kernel's way of
+                // publishing a mode's refresh rate.
+                let refresh_hz = parse_drm_refresh(&mode);
+                let all_refreshes: Vec<f32> = modes
+                    .as_deref()
+                    .map(|text| text.lines().filter_map(parse_drm_refresh).collect())
+                    .unwrap_or_default();
+                let preferred_refresh_hz = refresh_hz;
+                let refresh_min_hz = all_refreshes.iter().copied().fold(None, |acc, value| {
+                    Some(acc.map_or(value, |a: f32| a.min(value)))
+                });
+                let refresh_max_hz = all_refreshes.iter().copied().fold(None, |acc, value| {
+                    Some(acc.map_or(value, |a: f32| a.max(value)))
+                });
+                let base = format!("sys/class/drm/{name}");
+                let bpc = self
+                    .read_trimmed(&format!("{base}/bpc"))
+                    .or_else(|| self.read_trimmed(&format!("{base}/output_bpc")))
+                    .and_then(|value| value.parse::<u32>().ok());
+                let edid = self
+                    .read_optional_bytes(&format!("{base}/edid"))
+                    .as_deref()
+                    .and_then(decode_edid);
                 return Ok(Some(DisplayInfo {
                     width,
                     height,
-                    refresh_hz: None,
+                    refresh_hz,
                     hdr: false,
-                    name: Some(name),
+                    name: edid
+                        .as_ref()
+                        .and_then(|panel| panel.name.clone())
+                        .or(Some(name)),
+                    refresh_min_hz,
+                    refresh_max_hz,
+                    preferred_refresh_hz,
+                    color_depth_bpc: bpc
+                        .or_else(|| edid.as_ref().and_then(|panel| panel.bits_per_channel)),
+                    physical_width_mm: edid.as_ref().and_then(|panel| panel.physical_width_mm),
+                    physical_height_mm: edid.as_ref().and_then(|panel| panel.physical_height_mm),
+                    panel_manufactured_year: edid.and_then(|panel| panel.manufactured_year),
                 }));
             }
         }
@@ -700,12 +849,243 @@ pub fn parse_meminfo(text: &str) -> MemoryInfo {
             speed_mt_s: None,
             slot: None,
             kind: None,
+            manufacturer: None,
+            part_number: None,
+            bank_locator: None,
+            configured_mt_s: None,
+            voltage_mv: None,
+            ecc: None,
         });
     }
     MemoryInfo {
         total_bytes: total_kib.saturating_mul(1024),
         modules,
         channels: None,
+        error_correction: None,
+        slots_total: None,
+        slots_populated: None,
+        modules_source: Some("/proc/meminfo (total only)".to_owned()),
+    }
+}
+
+/// One decoded SMBIOS Type 17 memory device, before it is trimmed.
+#[derive(Debug, Clone)]
+struct SmbiosMemoryDevice {
+    size_bytes: u64,
+    speed_mt_s: Option<u32>,
+    configured_mt_s: Option<u32>,
+    voltage_mv: Option<u32>,
+    device_locator: Option<String>,
+    bank_locator: Option<String>,
+    manufacturer: Option<String>,
+    part_number: Option<String>,
+    kind: Option<String>,
+}
+
+/// Decoded SMBIOS memory structures before the same-name and placeholder
+/// filtering that the layout report applies.
+#[derive(Debug, Clone)]
+pub(crate) struct SmbiosMemory {
+    /// All enumerated devices, including empty slots, in table order.
+    pub devices: Vec<SmbiosMemoryDevice>,
+    pub error_correction: Option<MemoryErrorCorrection>,
+    pub ecc: Option<bool>,
+}
+
+fn smbios_u8(data: &[u8], offset: usize) -> Option<u8> {
+    data.get(offset).copied()
+}
+
+fn smbios_u16(data: &[u8], offset: usize) -> Option<u16> {
+    let bytes = data.get(offset..offset + 2)?;
+    Some(u16::from_le_bytes([bytes[0], bytes[1]]))
+}
+
+fn smbios_u32(data: &[u8], offset: usize) -> Option<u32> {
+    let bytes = data.get(offset..offset + 4)?;
+    Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+}
+
+/// Read the string table that follows a formatted structure. Index 0 is the
+/// empty list, index 1 the first string. A missing index returns `None`; a
+/// present but blank string returns `Some("")`, which callers filter out.
+fn smbios_string(data: &[u8], structure_end: usize, index: u8) -> Option<String> {
+    if index == 0 || structure_end >= data.len() {
+        return None;
+    }
+    let mut tables = data[structure_end..].split(|byte| *byte == 0);
+    let mut current = 1_u8;
+    loop {
+        let candidate = tables.next()?;
+        let terminator = tables.next().is_none();
+        if terminator {
+            // The final empty part is the terminator, not a string.
+            return None;
+        }
+        if current == index {
+            return Some(String::from_utf8_lossy(candidate).trim().to_owned());
+        }
+        current += 1;
+    }
+}
+
+/// Iterate `(type, formatted_area, structure_end)` over an SMBIOS table.
+fn smbios_structures(data: &[u8]) -> Vec<(u8, &[u8], usize)> {
+    let mut out = Vec::new();
+    let mut offset = 0_usize;
+    while offset + 4 <= data.len() {
+        let kind = data[offset];
+        let length = usize::from(data[offset + 1]);
+        if length < 4 || offset + length > data.len() {
+            break;
+        }
+        let formatted = &data[offset..offset + length];
+        // Strings follow the formatted area, terminated by a double NUL. A
+        // malformed table would otherwise run to the end of the buffer.
+        let mut cursor = offset + length;
+        while cursor < data.len() {
+            if data[cursor] == 0 && data.get(cursor + 1) == Some(&0) {
+                cursor += 2;
+                break;
+            }
+            cursor += 1;
+        }
+        out.push((kind, formatted, cursor));
+        if cursor <= offset {
+            break;
+        }
+        offset = cursor;
+    }
+    out
+}
+
+/// SMBIOS memory-type codes. Only the values documented by the specification
+/// are named; anything else stays `None`.
+fn smbios_memory_kind(code: u8) -> Option<&'static str> {
+    match code {
+        0x12 => Some("DRAM"),
+        0x13 => Some("EDRAM"),
+        0x14 => Some("VRAM"),
+        0x15 => Some("SRAM"),
+        0x18 => Some("DDR"),
+        0x19 => Some("DDR2"),
+        0x1A => Some("DDR2 FB-DIMM"),
+        0x1B => Some("DDR3"),
+        0x1C => Some("FBD2"),
+        0x1D => Some("DDR4"),
+        0x1E => Some("LPDDR"),
+        0x1F => Some("LPDDR2"),
+        0x20 => Some("LPDDR3"),
+        0x21 => Some("LPDDR4"),
+        0x22 => Some("DDR5"),
+        0x23 => Some("LPDDR5"),
+        0x24 => Some("DDR5 FB-DIMM"),
+        _ => None,
+    }
+}
+
+fn smbios_error_correction(code: u8) -> Option<MemoryErrorCorrection> {
+    match code {
+        0x03 => Some(MemoryErrorCorrection::None),
+        0x04 => Some(MemoryErrorCorrection::Parity),
+        0x05 => Some(MemoryErrorCorrection::SingleBitEcc),
+        0x06 => Some(MemoryErrorCorrection::MultiBitEcc),
+        0x07 => Some(MemoryErrorCorrection::Crc),
+        _ => None,
+    }
+}
+
+/// Decode the memory-relevant structures of an SMBIOS structure table.
+///
+/// The Linux `DMI` table is the concatenation of structures only, with no
+/// entry-point header, so parsing starts at offset 0.
+#[must_use]
+pub(crate) fn parse_smbios_memory(data: &[u8]) -> SmbiosMemory {
+    let mut devices = Vec::new();
+    let mut correction = None;
+    for (kind, formatted, structure_end) in smbios_structures(data) {
+        match kind {
+            // Type 16: Physical Memory Array. The array's `number_of_devices`
+            // is deliberately not recorded: the per-slot layout is taken from
+            // the Type 17 records, which name each slot, so an advertised count
+            // that disagrees with them cannot silently win.
+            16 => {
+                let code = smbios_u8(formatted, 0x05);
+                if correction.is_none() {
+                    correction = code.and_then(smbios_error_correction);
+                }
+            }
+            // Type 17: Memory Device.
+            17 => {
+                // Size is a 16-bit field: bit 15 set means kibibytes, otherwise
+                // mebibytes. Zero means "no module installed".
+                let raw_size = smbios_u16(formatted, 0x0C);
+                let size_bytes = match raw_size {
+                    Some(0) | None => 0,
+                    Some(value) if value & 0x8000 != 0 => u64::from(value & 0x7FFF) * 1024,
+                    Some(value) => u64::from(value) * 1024 * 1024,
+                };
+                // SMBIOS 2.7+ moved kilobyte/MB into `extended_size`; honour it
+                // when the legacy word could not express the module.
+                if size_bytes == 0 {
+                    if let Some(extended) = smbios_u32(formatted, 0x1C)
+                        && extended & 0x8000_0000 == 0
+                        && extended > 0
+                    {
+                        // Extended size is in mebibytes.
+                        devices.push(SmbiosMemoryDevice {
+                            size_bytes: u64::from(extended) * 1024 * 1024,
+                            ..smbios_device_skeleton(formatted, structure_end)
+                        });
+                    }
+                } else {
+                    devices.push(SmbiosMemoryDevice {
+                        size_bytes,
+                        ..smbios_device_skeleton(formatted, structure_end)
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    SmbiosMemory {
+        devices,
+        error_correction: correction,
+        ecc: correction.and_then(|value| match value {
+            MemoryErrorCorrection::SingleBitEcc
+            | MemoryErrorCorrection::MultiBitEcc
+            | MemoryErrorCorrection::Crc => Some(true),
+            MemoryErrorCorrection::None | MemoryErrorCorrection::Parity => Some(false),
+            _ => None,
+        }),
+    }
+}
+
+/// Type 17 fields shared by both the legacy and the extended size path.
+fn smbios_device_skeleton(formatted: &[u8], structure_end: usize) -> SmbiosMemoryDevice {
+    let speed_mt_s = smbios_u16(formatted, 0x15)
+        .filter(|value| *value != 0xFFFF && *value != 0)
+        .map(u32::from);
+    let configured_mt_s = smbios_u16(formatted, 0x20)
+        .filter(|value| *value != 0xFFFF && *value != 0)
+        .map(u32::from);
+    let voltage_mv = smbios_u16(formatted, 0x26)
+        .filter(|value| *value != 0)
+        .map(u32::from);
+    let string =
+        |index: u8| smbios_string(formatted, structure_end, index).filter(|text| !text.is_empty());
+    SmbiosMemoryDevice {
+        size_bytes: 0,
+        speed_mt_s,
+        configured_mt_s,
+        voltage_mv,
+        device_locator: string(smbios_u8(formatted, 0x10).unwrap_or(0)),
+        bank_locator: string(smbios_u8(formatted, 0x11).unwrap_or(0)),
+        kind: smbios_u8(formatted, 0x12)
+            .and_then(smbios_memory_kind)
+            .map(str::to_owned),
+        manufacturer: string(smbios_u8(formatted, 0x17).unwrap_or(0)),
+        part_number: string(smbios_u8(formatted, 0x1A).unwrap_or(0)),
     }
 }
 
@@ -858,6 +1238,12 @@ pub fn parse_smartctl_json(text: &str) -> Option<(Option<f64>, SmartData)> {
     let nvme = value.get("nvme_smart_health_information_log");
     let nvme_u64 = |key: &str| nvme?.get(key).and_then(serde_json::Value::as_u64);
     let nvme_f64 = |key: &str| nvme?.get(key).and_then(serde_json::Value::as_f64);
+    let nvme_u8 = |key: &str| {
+        nvme?
+            .get(key)
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|value| u8::try_from(value).ok())
+    };
 
     let power_on_hours = value
         .pointer("/power_on_time/hours")
@@ -881,6 +1267,11 @@ pub fn parse_smartctl_json(text: &str) -> Option<(Option<f64>, SmartData)> {
             media_errors,
             wear_percent_used,
             reallocated_sectors,
+            error_log_entries: nvme_u64("num_err_log_entries"),
+            available_spare_percent: nvme_f64("available_spare"),
+            critical_warning_raw: nvme_u8("critical_warning"),
+            data_units_written: nvme_u64("data_units_written"),
+            data_units_read: nvme_u64("data_units_read"),
             source: "smartctl --json".into(),
         },
     ))
@@ -922,6 +1313,150 @@ pub fn parse_asound_cards(text: &str) -> Vec<AudioDevice> {
 pub fn parse_drm_mode(mode: &str) -> Option<(u32, u32)> {
     let (width, height) = mode.trim().split_once('x')?;
     Some((width.parse().ok()?, height.parse().ok()?))
+}
+
+/// Read the refresh rate from a DRM mode line. The kernel writes either
+/// `WIDTHxHEIGHT` (no rate) or `WIDTHxHEIGHT-<rate>` for modes whose name
+/// carries it; the rate in Hz is only reported when the kernel published it.
+#[must_use]
+pub fn parse_drm_refresh(mode: &str) -> Option<f32> {
+    let trimmed = mode.trim();
+    let (_, rate) = trimmed.rsplit_once('-')?;
+    let value: f32 = rate.trim().parse().ok()?;
+    (value > 0.0 && value < 1_000.0).then_some(value)
+}
+
+/// EDID fixed header: `00 ff ff ff ff ff ff 00`.
+const EDID_MAGIC: [u8; 8] = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00];
+
+/// Panel facts decoded from a raw EDID block. Every field is optional because
+/// a panel is allowed to leave any descriptor blank.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct EdidInfo {
+    pub name: Option<String>,
+    pub physical_width_mm: Option<u32>,
+    pub physical_height_mm: Option<u32>,
+    pub manufactured_year: Option<u32>,
+    pub bits_per_channel: Option<u32>,
+    /// True only when a CTA-861 Data Block declares HDR static metadata. It is
+    /// a panel capability statement, not a claim that HDR is active.
+    pub hdr_capable: Option<bool>,
+}
+
+fn edid_ascii(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .take_while(|byte| **byte != 0x0A && **byte != 0x00)
+        .map(|byte| {
+            if byte.is_ascii_graphic() || *byte == b' ' {
+                *byte as char
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+/// Decode a 128- or 256-byte EDID block.
+///
+/// Only documented descriptors are read: the vendor/product header, the four
+/// detailed timing descriptors, the display descriptor string blocks and the
+/// CTA-861 HDR static metadata data block. Anything unparsable stays `None`;
+/// the adapter never fills a panel field from a guess.
+#[must_use]
+pub fn decode_edid(data: &[u8]) -> Option<EdidInfo> {
+    if data.len() < 128 || data[..8] != EDID_MAGIC {
+        return None;
+    }
+    let mut info = EdidInfo::default();
+    // Bytes 21/22: horizontal and vertical screen size in centimetres.
+    let width_mm = u32::from(data[21]).saturating_mul(10);
+    let height_mm = u32::from(data[22]).saturating_mul(10);
+    if width_mm > 0 && height_mm > 0 {
+        info.physical_width_mm = Some(width_mm);
+        info.physical_height_mm = Some(height_mm);
+    }
+    // Bytes 16/17: week of manufacture and year - 1990.
+    let year = u32::from(data[17]).saturating_add(1990);
+    if (1990..=2200).contains(&year) {
+        info.manufactured_year = Some(year);
+    }
+    // Byte 24: video input definition. Bit 7 set means digital.
+    if data[24] & 0x80 != 0 {
+        // Bits 6..4: bits per colour channel; 0 means "undefined".
+        let bits = match (data[24] >> 4) & 0x07 {
+            0 => None,
+            1 => Some(6),
+            2 => Some(8),
+            3 => Some(10),
+            4 => Some(12),
+            5 => Some(14),
+            6 => Some(16),
+            _ => None,
+        };
+        info.bits_per_channel = bits;
+    }
+    // Four 18-byte descriptors start at offset 54.
+    for block in 0..4 {
+        let start = 54 + block * 18;
+        let Some(descriptor) = data.get(start..start + 18) else {
+            continue;
+        };
+        // A pixel-timing descriptor has a non-zero first word; a display
+        // descriptor starts with the all-zero serial number.
+        let is_timing = u16::from_le_bytes([descriptor[0], descriptor[1]]) != 0
+            || u16::from_le_bytes([descriptor[2], descriptor[3]]) != 0;
+        if is_timing {
+            continue;
+        }
+        match descriptor[3] {
+            // 0xFC: display product name.
+            0xFC => {
+                let name = edid_ascii(&descriptor[5..18]);
+                if !name.is_empty() {
+                    info.name = Some(name);
+                }
+            }
+            // 0xFD: display range limits.
+            0xFD => {}
+            _ => {}
+        }
+    }
+    // CTA-861 extensions start at byte 126 as a count; each extension block is
+    // 128 bytes and carries its data blocks after a 4-byte header.
+    let extensions = usize::from(data.get(126).copied().unwrap_or(0));
+    for index in 0..extensions.min(4) {
+        let base = 128 + index * 128;
+        let Some(block) = data.get(base..base + 128) else {
+            continue;
+        };
+        if block.first() != Some(&0x02) {
+            continue;
+        }
+        let dtd_start = usize::from(block.get(2).copied().unwrap_or(0));
+        let mut cursor = 4_usize;
+        while cursor < dtd_start && cursor < block.len() {
+            let header = block[cursor];
+            let tag = header >> 5;
+            let length = usize::from(header & 0x1F);
+            let body = &block[cursor + 1..(cursor + 1 + length).min(block.len())];
+            // Tag 7 with extended tag 6 is the vendor-specific HDR static
+            // metadata block of the CTA-861.3 extension.
+            if tag == 7 && body.first() == Some(&0x06) {
+                info.hdr_capable = Some(true);
+            }
+            if length == 0 {
+                break;
+            }
+            cursor += 1 + length;
+        }
+    }
+    if info.hdr_capable.is_none() && extensions > 0 {
+        info.hdr_capable = Some(false);
+    }
+    Some(info)
 }
 
 /// Map a PCI vendor id to a display-name vendor.

@@ -32,6 +32,15 @@ pub struct PluginManifest {
     pub entrypoint: String,
     /// Lowercase hex SHA-256 of the entrypoint bytes.
     pub entrypoint_sha256: String,
+    /// Capabilities the plugin declares it needs, e.g. `measurement.read`.
+    ///
+    /// Absent or empty means the plugin requests, and receives, **nothing**
+    /// (default-deny). An empty list is omitted from the signed bytes, so a
+    /// manifest signed before capability support existed still verifies; a
+    /// non-empty list is covered by the signature and cannot be edited by a
+    /// third party.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
     /// Lowercase hex Ed25519 signature over the canonical manifest without this
     /// field.
     pub signature: String,
@@ -56,6 +65,202 @@ pub enum PluginError {
     UntrustedSignature,
     #[error("manifest is unsigned")]
     Unsigned,
+    #[error("unknown capability kind: {0}")]
+    UnknownCapability(String),
+    #[error("malformed capability declaration: {0}")]
+    MalformedCapability(String),
+    #[error("capability string is longer than {max} bytes")]
+    CapabilityTooLong { raw: String, max: usize },
+    #[error("manifest declares {found} capabilities, at most {max} are allowed")]
+    TooManyCapabilities { found: usize, max: usize },
+    #[error("capability is not granted by host policy: {0}")]
+    CapabilityNotGranted(String),
+}
+
+/// Maximum length of one capability string, in bytes.
+pub const MAX_CAPABILITY_LEN: usize = 128;
+/// Maximum number of capabilities a single manifest may declare.
+pub const MAX_CAPABILITIES: usize = 16;
+/// Maximum length of a scoped capability value (e.g. a filesystem path).
+pub const MAX_CAPABILITY_VALUE_LEN: usize = 96;
+
+/// A capability the host understands and can grant to a plugin.
+///
+/// The set is closed on purpose: a string this build does not parse is an
+/// error, not an open-ended grant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Capability {
+    /// Read one relative path inside the plugin's own folder.
+    FilesystemRead(String),
+    /// Local network access.
+    Network,
+    /// Spawn or observe operating-system processes.
+    Process,
+    /// Read the measurement plane (probes, sensors, device data).
+    MeasurementRead,
+}
+
+impl Capability {
+    /// Parse one strict capability string.
+    ///
+    /// Grammar: `<kind>` or `filesystem.read:<relative-path>`. The kind is
+    /// lowercase ASCII; only `filesystem.read` accepts a scope. A scope must be
+    /// a relative POSIX path with no `.` or `..` component, no leading `/`, no
+    /// backslash, no NUL and no control characters, because it is later joined
+    /// onto a base directory by the caller.
+    pub fn parse(raw: &str) -> Result<Self, PluginError> {
+        if raw.is_empty() {
+            return Err(PluginError::MalformedCapability(String::new()));
+        }
+        if raw.len() > MAX_CAPABILITY_LEN {
+            return Err(PluginError::CapabilityTooLong {
+                raw: raw.to_owned(),
+                max: MAX_CAPABILITY_LEN,
+            });
+        }
+        if raw
+            .bytes()
+            .any(|byte| byte.is_ascii_control() || byte == b' ' || byte == b'\\' || byte == 0x7f)
+        {
+            return Err(PluginError::MalformedCapability(raw.to_owned()));
+        }
+        let (kind, scope) = match raw.split_once(':') {
+            Some((kind, scope)) => (kind, Some(scope)),
+            None => (raw, None),
+        };
+        match kind {
+            "measurement.read" | "network" | "process" => {
+                if scope.is_some() {
+                    return Err(PluginError::MalformedCapability(raw.to_owned()));
+                }
+                match kind {
+                    "measurement.read" => Ok(Self::MeasurementRead),
+                    "network" => Ok(Self::Network),
+                    _ => Ok(Self::Process),
+                }
+            }
+            "filesystem.read" => {
+                let scope =
+                    scope.ok_or_else(|| PluginError::MalformedCapability(raw.to_owned()))?;
+                if scope.is_empty() || scope.len() > MAX_CAPABILITY_VALUE_LEN {
+                    return Err(PluginError::MalformedCapability(raw.to_owned()));
+                }
+                if scope.starts_with('/') || scope.contains("//") || scope.ends_with('/') {
+                    return Err(PluginError::MalformedCapability(raw.to_owned()));
+                }
+                for part in scope.split('/') {
+                    if part.is_empty() || part == "." || part == ".." {
+                        return Err(PluginError::MalformedCapability(raw.to_owned()));
+                    }
+                }
+                Ok(Self::FilesystemRead(scope.to_owned()))
+            }
+            _ => Err(PluginError::UnknownCapability(raw.to_owned())),
+        }
+    }
+
+    /// Canonical string form, stable enough to log and re-parse.
+    #[must_use]
+    pub fn as_str(&self) -> String {
+        match self {
+            Self::FilesystemRead(path) => format!("filesystem.read:{path}"),
+            Self::Network => "network".to_owned(),
+            Self::Process => "process".to_owned(),
+            Self::MeasurementRead => "measurement.read".to_owned(),
+        }
+    }
+}
+
+impl std::fmt::Display for Capability {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.as_str())
+    }
+}
+
+/// Host-side grant policy. Defaults to granting nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CapabilityPolicy {
+    granted: Vec<Capability>,
+}
+
+impl CapabilityPolicy {
+    /// Build a policy from capability strings, e.g. `["measurement.read"]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a grant string does not parse.
+    pub fn from_specs(specs: &[String]) -> Result<Self, PluginError> {
+        let mut granted = Vec::with_capacity(specs.len());
+        for spec in specs {
+            granted.push(Capability::parse(spec)?);
+        }
+        Ok(Self { granted })
+    }
+
+    /// Add one grant.
+    pub fn grant(&mut self, capability: Capability) {
+        if !self.granted.contains(&capability) {
+            self.granted.push(capability);
+        }
+    }
+
+    /// Whether one capability is granted.
+    #[must_use]
+    pub fn grants(&self, capability: &Capability) -> bool {
+        self.granted.contains(capability)
+    }
+
+    /// The granted set, for audit output.
+    #[must_use]
+    pub fn granted(&self) -> &[Capability] {
+        &self.granted
+    }
+}
+
+/// Parse and validate every capability a manifest declares.
+///
+/// # Errors
+///
+/// Returns an error when a declaration is unknown, malformed, oversized, or
+/// when the manifest declares more than [`MAX_CAPABILITIES`] capabilities. An
+/// empty list is valid and grants nothing.
+pub fn parse_capabilities(declared: &[String]) -> Result<Vec<Capability>, PluginError> {
+    if declared.len() > MAX_CAPABILITIES {
+        return Err(PluginError::TooManyCapabilities {
+            found: declared.len(),
+            max: MAX_CAPABILITIES,
+        });
+    }
+    let mut parsed = Vec::with_capacity(declared.len());
+    for raw in declared {
+        parsed.push(Capability::parse(raw)?);
+    }
+    Ok(parsed)
+}
+
+/// Capabilities a manifest may actually use under a host policy.
+///
+/// Fail-closed: a declared capability the policy does not grant is an error,
+/// so a plugin can never be used with a capability its publisher did not sign
+/// for, and signing never escalates past policy.
+///
+/// # Errors
+///
+/// Returns an error when a declaration is invalid or a declared capability is
+/// not granted.
+pub fn granted_capabilities(
+    manifest: &PluginManifest,
+    policy: &CapabilityPolicy,
+) -> Result<Vec<Capability>, PluginError> {
+    let declared = parse_capabilities(&manifest.capabilities)?;
+    let mut granted = Vec::with_capacity(declared.len());
+    for capability in declared {
+        if !policy.grants(&capability) {
+            return Err(PluginError::CapabilityNotGranted(capability.as_str()));
+        }
+        granted.push(capability);
+    }
+    Ok(granted)
 }
 
 /// Encode bytes as lowercase hex.
@@ -197,6 +402,27 @@ impl TrustStore {
         Err(PluginError::UntrustedSignature)
     }
 
+    /// Verify a manifest and its entrypoint, then apply a capability policy.
+    ///
+    /// Order is deliberate and unmovable: API compatibility first, entrypoint
+    /// hash second, signature third, capabilities last. A manifest that fails
+    /// any earlier check never reaches the capability stage, so an unsigned or
+    /// stale plugin cannot be "fixed up" by editing its capability list.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first failure in that order, including
+    /// [`PluginError::CapabilityNotGranted`].
+    pub fn verify_with_capabilities(
+        &self,
+        manifest: &PluginManifest,
+        entrypoint_bytes: &[u8],
+        policy: &CapabilityPolicy,
+    ) -> Result<Vec<Capability>, PluginError> {
+        self.verify(manifest, entrypoint_bytes)?;
+        granted_capabilities(manifest, policy)
+    }
+
     /// Hash of a public key, shown in audit logs instead of the key itself.
     #[must_use]
     pub fn key_fingerprint(key: &VerifyingKey) -> String {
@@ -218,6 +444,7 @@ mod tests {
             publisher: "DeviceLab".into(),
             entrypoint: "bin/plugin".into(),
             entrypoint_sha256: sha256_hex(entrypoint.as_bytes()),
+            capabilities: Vec::new(),
             signature: String::new(),
         }
     }
@@ -309,5 +536,251 @@ mod tests {
         assert_eq!(from_hex(&to_hex(&bytes)).unwrap(), bytes.to_vec());
         assert!(from_hex("abc").is_none());
         assert!(from_hex("zz").is_none());
+    }
+
+    fn signed_no_capabilities(key: &SigningKey, entrypoint: &str) -> PluginManifest {
+        let mut manifest = manifest(entrypoint, PLUGIN_API_VERSION);
+        sign_manifest(&mut manifest, key).unwrap();
+        manifest
+    }
+
+    /// A manifest that predates the capability field: JSON without
+    /// `capabilities`, signed over the canonical bytes of the old shape.
+    fn legacy_signed_manifest(key: &SigningKey, entrypoint: &str) -> PluginManifest {
+        let mut document = serde_json::json!({
+            "id": "org.devicelab.legacy",
+            "name": "Legacy plugin",
+            "version": "0.1.0",
+            "api_version": PLUGIN_API_VERSION,
+            "publisher": "DeviceLab",
+            "entrypoint": "bin/plugin",
+            "entrypoint_sha256": sha256_hex(entrypoint.as_bytes()),
+        });
+        let payload = canonical_json(&document).unwrap();
+        let signature = to_hex(&key.sign(payload.as_bytes()).to_bytes());
+        document
+            .as_object_mut()
+            .unwrap()
+            .insert("signature".to_owned(), serde_json::json!(signature));
+        serde_json::from_str(&document.to_string()).unwrap()
+    }
+
+    #[test]
+    fn legacy_manifest_without_capabilities_still_verifies() {
+        let key = key();
+        let manifest = legacy_signed_manifest(&key, "plugin-bytes");
+        assert!(manifest.capabilities.is_empty());
+        let store = TrustStore::from_hex_keys(&[to_hex(key.verifying_key().as_bytes())]).unwrap();
+        assert!(store.verify(&manifest, b"plugin-bytes").is_ok());
+    }
+
+    #[test]
+    fn legacy_manifest_gains_no_capabilities_by_default() {
+        let manifest = legacy_signed_manifest(&key(), "plugin-bytes");
+        let policy = CapabilityPolicy::default();
+        assert!(granted_capabilities(&manifest, &policy).unwrap().is_empty());
+    }
+
+    #[test]
+    fn declared_capabilities_are_covered_by_the_signature() {
+        let key = key();
+        let mut manifest = signed_no_capabilities(&key, "plugin-bytes");
+        let store = TrustStore::from_hex_keys(&[to_hex(key.verifying_key().as_bytes())]).unwrap();
+        assert!(store.verify(&manifest, b"plugin-bytes").is_ok());
+
+        manifest.capabilities.push("process".to_owned());
+        assert!(matches!(
+            store.verify(&manifest, b"plugin-bytes"),
+            Err(PluginError::UntrustedSignature)
+        ));
+    }
+
+    #[test]
+    fn signed_capability_list_verifies_and_grants() {
+        let key = key();
+        let mut manifest = signed_no_capabilities(&key, "plugin-bytes");
+        manifest
+            .capabilities
+            .extend(["measurement.read".to_owned(), "network".to_owned()]);
+        sign_manifest(&mut manifest, &key).unwrap();
+        let store = TrustStore::from_hex_keys(&[to_hex(key.verifying_key().as_bytes())]).unwrap();
+        let policy =
+            CapabilityPolicy::from_specs(&["measurement.read".to_owned(), "network".to_owned()])
+                .unwrap();
+        let granted = store
+            .verify_with_capabilities(&manifest, b"plugin-bytes", &policy)
+            .unwrap();
+        assert_eq!(
+            granted,
+            vec![Capability::MeasurementRead, Capability::Network]
+        );
+
+        manifest.capabilities.push("process".to_owned());
+        assert!(matches!(
+            store.verify(&manifest, b"plugin-bytes"),
+            Err(PluginError::UntrustedSignature)
+        ));
+    }
+
+    #[test]
+    fn declared_capability_not_granted_is_rejected() {
+        let key = key();
+        let mut manifest = signed_no_capabilities(&key, "plugin-bytes");
+        manifest.capabilities.push("network".to_owned());
+        sign_manifest(&mut manifest, &key).unwrap();
+        let store = TrustStore::from_hex_keys(&[to_hex(key.verifying_key().as_bytes())]).unwrap();
+        assert!(matches!(
+            store.verify_with_capabilities(
+                &manifest,
+                b"plugin-bytes",
+                &CapabilityPolicy::default()
+            ),
+            Err(PluginError::CapabilityNotGranted(_))
+        ));
+    }
+
+    #[test]
+    fn capability_strings_round_trip() {
+        for raw in [
+            "measurement.read",
+            "network",
+            "process",
+            "filesystem.read:data/config.toml",
+        ] {
+            let parsed = Capability::parse(raw).unwrap();
+            assert_eq!(parsed.as_str(), raw);
+            assert_eq!(parsed, Capability::parse(&parsed.as_str()).unwrap());
+        }
+    }
+
+    #[test]
+    fn unknown_capability_kind_is_rejected() {
+        for raw in [
+            "filesystem.write:logs",
+            "camera",
+            "Measurement.Read",
+            "measurement.read;network",
+            "",
+            "measurement.read ",
+        ] {
+            assert!(matches!(
+                Capability::parse(raw),
+                Err(PluginError::UnknownCapability(_)) | Err(PluginError::MalformedCapability(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn scoped_capability_without_scope_is_rejected() {
+        assert!(matches!(
+            Capability::parse("filesystem.read"),
+            Err(PluginError::MalformedCapability(_))
+        ));
+    }
+
+    #[test]
+    fn scope_on_unscoped_capability_is_rejected() {
+        for raw in ["network:local", "process:spawn", "measurement.read:all"] {
+            assert!(matches!(
+                Capability::parse(raw),
+                Err(PluginError::MalformedCapability(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn hostile_scopes_are_rejected() {
+        for raw in [
+            "filesystem.read:../../etc/passwd",
+            "filesystem.read:/etc/passwd",
+            "filesystem.read:./config",
+            "filesystem.read:data//config",
+            "filesystem.read:data/",
+            "filesystem.read:C:\\Windows\\system32",
+            "filesystem.read:plu\x01gin",
+            "filesystem.read:plug\x00in",
+        ] {
+            assert!(
+                matches!(
+                    Capability::parse(raw),
+                    Err(PluginError::MalformedCapability(_))
+                ),
+                "accepted malicious scope: {raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn oversized_capability_is_rejected() {
+        let oversize = format!("filesystem.read:{}", "a".repeat(MAX_CAPABILITY_LEN));
+        assert!(matches!(
+            Capability::parse(&oversize),
+            Err(PluginError::CapabilityTooLong { .. })
+        ));
+        let long_scope = format!(
+            "filesystem.read:{}",
+            "a".repeat(MAX_CAPABILITY_VALUE_LEN + 1)
+        );
+        assert!(matches!(
+            Capability::parse(&long_scope),
+            Err(PluginError::MalformedCapability(_))
+        ));
+    }
+
+    #[test]
+    fn too_many_declared_capabilities_is_rejected() {
+        let declared: Vec<String> = (0..MAX_CAPABILITIES + 1)
+            .map(|index| format!("filesystem.read:data/{index}"))
+            .collect();
+        assert!(matches!(
+            parse_capabilities(&declared),
+            Err(PluginError::TooManyCapabilities { .. })
+        ));
+    }
+
+    #[test]
+    fn signature_is_checked_before_capabilities() {
+        let mut manifest = manifest("plugin-bytes", PLUGIN_API_VERSION);
+        manifest.capabilities.push("not-a-capability".to_owned());
+        let store = TrustStore::default();
+        assert!(matches!(
+            store.verify_with_capabilities(
+                &manifest,
+                b"plugin-bytes",
+                &CapabilityPolicy::default()
+            ),
+            Err(PluginError::Unsigned)
+        ));
+    }
+
+    #[test]
+    fn api_version_is_checked_before_capabilities() {
+        let key = key();
+        let mut manifest = manifest("plugin-bytes", "2.0.0");
+        manifest.capabilities.push("not-a-capability".to_owned());
+        sign_manifest(&mut manifest, &key).unwrap();
+        let store = TrustStore::from_hex_keys(&[to_hex(key.verifying_key().as_bytes())]).unwrap();
+        assert!(matches!(
+            store.verify_with_capabilities(
+                &manifest,
+                b"plugin-bytes",
+                &CapabilityPolicy::default()
+            ),
+            Err(PluginError::IncompatibleApi { .. })
+        ));
+    }
+
+    #[test]
+    fn policy_rejects_unknown_grants_and_dedupes() {
+        assert!(matches!(
+            CapabilityPolicy::from_specs(&["root".to_owned()]),
+            Err(PluginError::UnknownCapability(_))
+        ));
+        let mut policy = CapabilityPolicy::default();
+        policy.grant(Capability::MeasurementRead);
+        policy.grant(Capability::MeasurementRead);
+        assert_eq!(policy.granted(), &[Capability::MeasurementRead]);
+        assert!(policy.grants(&Capability::MeasurementRead));
+        assert!(!policy.grants(&Capability::Network));
     }
 }
