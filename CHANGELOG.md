@@ -89,6 +89,15 @@ has been created or signed; versions below describe repository states.
 - Publisher claim bytes are serialised canonically (sorted keys) so a valid
   signature cannot fail for a formatting reason; the tamper test now covers
   both the hash-binding refusal and the cryptographic refusal.
+- **Archive extraction followed a pre-existing symlink.** An attacker with
+  write access to `versions/` could place a symlink and have the updater write
+  through it, outside the install root. The archive itself has never been able
+  to carry links (each entry is refused), but the destination was not checked.
+  Every destination component that already exists on disk is now inspected and
+  the whole archive is refused when one is a symlink. Reproduced by a test that
+  seeds a symlink, extracts a same-named file and asserts the link target is
+  untouched; the fix keeps all 35 update-engine tests passing.
+
 - **A loopback port reservation was a time-of-check/time-of-use race.**
   `free_port()` returned a number and released the socket immediately, so
   another process could claim the port before `llama-server` bound it; on CI

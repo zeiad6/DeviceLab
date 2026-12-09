@@ -23,7 +23,7 @@ and a local SQLite database where you ask it to.
 | Input validation | strict parsers return `None`/error instead of guessing |
 | Privilege | built-in tests are read-only and require no root |
 | Download integrity | `.part` resume, pinned length and SHA-256, delete on mismatch; HTTPS required except loopback fixtures |
-| Archive extraction | no absolute paths, `..`, links or devices; entry/expanded-size caps; required `devicelab` at root |
+| Archive extraction | no absolute paths, `..`, links or devices; entry/expanded-size caps; required `devicelab` at root; a destination that passes through a pre-existing symlink is refused, so an archive cannot write through a link an attacker placed in the versions directory |
 | Update authenticity | detached Ed25519 signature verified over the exact manifest bytes before parsing; channel and `minimum_from` floors; fails closed without a pinned key |
 | Model licence gate | non-Apache weights require an explicit `--accept-license` |
 | Evidence integrity | SHA-256 per payload + hash chain |
@@ -38,6 +38,14 @@ and a local SQLite database where you ask it to.
 
 ## Known gaps
 
+- Until this revision, extraction followed a *pre-existing* symlink in the
+  destination directory: an attacker who could write to `versions/` could place
+  a link and have the archive write through it, outside the install root. The
+  archive itself has never been able to carry links — those are refused entry by
+  entry. Every destination component that already exists on disk is now checked,
+  and the whole archive is refused when one is a symlink. This is a hardening of
+  an installed-product path, not an independent audit: no external pen test has
+  been performed.
 - The database and reports are not encrypted at rest. Use OS permissions or
   full-disk encryption.
 - Plugin execution is not implemented, so there is no sandbox to review yet.
