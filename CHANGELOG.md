@@ -89,6 +89,24 @@ has been created or signed; versions below describe repository states.
 - Publisher claim bytes are serialised canonically (sorted keys) so a valid
   signature cannot fail for a formatting reason; the tamper test now covers
   both the hash-binding refusal and the cryptographic refusal.
+### Added (0.4 documentation)
+
+- `docs/security/INDEPENDENT_SECURITY_REVIEW.md` — internal deep review with a
+  numbered finding register (`SEC-01`..`SEC-20`), each finding mapped to a file,
+  a severity, a status and the external resource an open one needs. Explicitly
+  not a penetration test, third-party audit or certification.
+- `docs/security/UPDATE_TRUST_ROOT_PROCEDURE.md` — the owner procedure for
+  offline Ed25519 generation, pinning the public half in `trust.json`, offline
+  backup, `RELEASE_SIGNING_KEY` as a protected secret, rotation/revocation, and
+  the pre-release checklist. No step of it has been run and no key was created.
+- `docs/THIRD_PARTY_LICENSE_REVIEW.md` — 31 direct dependencies and 324 total
+  lockfile packages inventoried with declared licences, the `ring`/OpenSSL-derived
+  and brand-font items flagged for a human, and the explicit statement that this
+  is not legal advice.
+- `docs/UPDATE_SYSTEM.md` now documents the destination-symlink refusal and
+  corrects the entry ceiling from the wrong 4,096 to the actual 10,000
+  (`MAX_ENTRIES`), which never matched the code.
+
 - **Archive extraction followed a pre-existing symlink.** An attacker with
   write access to `versions/` could place a symlink and have the updater write
   through it, outside the install root. The archive itself has never been able

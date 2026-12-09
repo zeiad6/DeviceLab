@@ -237,6 +237,17 @@ listed as fixed unless a command or test in this repository exercised it.
 58. **No fuzzing targets, no independent security audit.** The security document
     is an internal source review, not a pen test. A CycloneDX SBOM is now
     produced by the packaging script.
+58a. **The security review is internal.** `docs/security/INDEPENDENT_SECURITY_REVIEW.md`
+    records a deep internal review with file-level findings and their status. It is
+    explicitly not a penetration test, a third-party audit or a certification, and no
+    external reviewer, fuzzer or red team was involved. The register holds
+    `SEC-01`..`SEC-20`: **9 fixed and tested** (`SEC-04`-`SEC-12`) and **11 open**
+    (`SEC-01`-`SEC-03` and `SEC-13`-`SEC-20`), each open one naming the external
+    resource it needs.
+58b. **The production trust root is documented but not exercised.**
+    `docs/security/UPDATE_TRUST_ROOT_PROCEDURE.md` is the owner procedure for offline
+    key generation, pinning, backup, rotation and revocation. No step of it has been
+    run, no key has been pinned, and rotation is not covered by any test.
 59. **One unmaintained dependency is accepted.** `chrono` is unmaintained as a
     whole (RUSTSEC-2026-0543), has no maintained release and no known
     vulnerability. It stays in 0.3.0 because replacing it changes the serialized

@@ -48,6 +48,8 @@ code.
 | CLI | Done | detect/run/report/verify/definitions/runs/plugins/bench/l10n/ai/update/serve |
 | Packaging | Done | `.tar.gz`, `.deb`, `.rpm`, CycloneDX SBOM, `SHA256SUMS`; contents inspected; two runs at `24f0538` byte-identical; rpm carries the same binary as the deb/tarball; AppImage skipped because the tool is absent; a rebuilt binary was not compared |
 | Release signing | Done locally | `update sign` and a throwaway-key end-to-end run; production key `BLOCKED_WITH_REASON` |
+| Security review | Partial | internal deep review in `docs/security/INDEPENDENT_SECURITY_REVIEW.md`; register `SEC-01`..`SEC-20`: 9 fixed and tested (`SEC-04`-`SEC-12`), 11 open each naming its external blocker (`SEC-01`-`SEC-03`, `SEC-13`-`SEC-20`); no independent audit or fuzzing |
+| Update trust root | `BLOCKED_WITH_REASON` | `public_key` still `null`; owner procedure in `docs/security/UPDATE_TRUST_ROOT_PROCEDURE.md`; no run of any step, rotation untested |
 | CI workflows | Partial | `CI`, `Docs`, `Security`, `AI`, `SonarCloud`, Windows/macOS/Linux, package + SBOM, advisories/deny/secret scan observed on pull request #3; `CHECKS_EXIT=0`; manual `release.yml` not run; production key absent; all 33 action references pinned by full commit SHA |
 
 ## Not started
