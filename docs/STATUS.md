@@ -24,7 +24,7 @@ code.
 | Error taxonomy `DL-E-*` | Done | 13 codes with cause, mitigation, severity, retryability |
 | Hardware Abstraction Layer | Done | trait + models + deterministic simulator (4 profiles), shared `exec` and `json` HAL |
 | Diagnostic test framework | Done | planning, modes, platform filter, durations |
-| Built-in tests | Done | 15 tests, including `cpu.frequency`, `memory.errors` and the bounded exclusive `thermal.load` |
+| Built-in tests | Done | 16 tests, including `cpu.frequency`, `memory.errors`, the bounded exclusive `thermal.load` and the operator-entered `physical.inspection` |
 | Orchestrator | Done | parallel waves, timeout, cancellation, thermal guard |
 | Benchmark engine | Done | CPU single/multi integer+float, memory copy/read/write, optional storage write; median/spread; iteration counting and 1e12 Mops / 1e10 MFLOP plausibility guards |
 | Scoring engine | Done | per-class weights, 59/79 critical caps, weakest-verdict component scores, coverage/confidence, provisional flag below 50% |

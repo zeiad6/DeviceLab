@@ -69,6 +69,15 @@ has been created or signed; versions below describe repository states.
 - Windows and macOS adapters fill the new fields as explicit `None` — those
   interfaces are not probed today, so nothing is claimed.
 
+- **Physical inspection checklist** (`crates/diagnostic-core/src/physical.rs`,
+  `physical.inspection` built-in test, `devicelab run --inspection <file>`):
+  11 closed areas and 7 findings, strict parsing that refuses unknown/duplicate
+  areas and unknown findings, every measurement sourced `operator-entered`,
+  `NOT_AVAILABLE` when no checklist is supplied, zero-coverage on an empty
+  checklist, and verdict mappings (`liquid_evidence`/`missing` fail, `damaged`
+  warns, `intact`/`minor_wear` pass, `uncertain` inconclusive). The test has no
+  hardware access and cannot auto-detect anything.
+
 ### Fixed (0.4 round)
 
 - A benchmark budget that expired before the first chunk could publish a zero

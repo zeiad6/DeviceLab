@@ -75,6 +75,13 @@ pub enum Commands {
         /// Store the run in this SQLite database.
         #[arg(long)]
         db: Option<PathBuf>,
+        /// Physical inspection checklist recorded by a person, as JSON.
+        ///
+        /// The software never auto-detects these findings: every area in the
+        /// file is `operator-entered`. Areas that are absent are reported as
+        /// not inspected, never as intact.
+        #[arg(long, value_name = "FILE")]
+        inspection: Option<PathBuf>,
     },
     /// Re-render an existing JSON report.
     Report {
@@ -549,7 +556,18 @@ pub async fn run(cli: Cli) -> Result<i32, CliError> {
             out,
             formats,
             db,
-        } => run_inspection(&simulate, &mode, &out, &formats, db.as_deref()).await,
+            inspection,
+        } => {
+            run_inspection(
+                &simulate,
+                &mode,
+                &out,
+                &formats,
+                db.as_deref(),
+                inspection.as_deref(),
+            )
+            .await
+        }
         Commands::Report { file, format, out } => render_report(&file, &format, out.as_deref()),
         Commands::Verify {
             file,
@@ -878,16 +896,34 @@ fn full_outcomes(outcomes: &[TestOutcome], excluded: &[(String, String)]) -> Vec
     all
 }
 
+/// Read an operator-entered physical inspection checklist.
+///
+/// The checklist is data a person recorded. It is never derived from hardware,
+/// so the only honest thing to do when it is absent is to leave it absent.
+fn load_physical_inspection(
+    path: Option<&Path>,
+) -> Result<Option<devicelab_diagnostic_core::PhysicalInspection>, CliError> {
+    let Some(path) = path else {
+        return Ok(None);
+    };
+    let text = std::fs::read_to_string(path)?;
+    let inspection = devicelab_diagnostic_core::PhysicalInspection::from_json(&text)
+        .map_err(|error| CliError::Usage(format!("physical inspection file: {error}")))?;
+    Ok(Some(inspection))
+}
+
 async fn run_inspection(
     simulate: &Option<String>,
     mode_value: &str,
     out_dir: &Path,
     formats_value: &[String],
     db_path: Option<&Path>,
+    inspection_path: Option<&Path>,
 ) -> Result<i32, CliError> {
     let mode = parse_mode(mode_value)?;
     let formats = parse_formats(formats_value)?;
     let (provider, simulation) = make_provider(simulate)?;
+    let physical = load_physical_inspection(inspection_path)?;
     let platform = provider.platform();
     let mut notes = Vec::new();
     if simulation {
@@ -908,7 +944,11 @@ async fn run_inspection(
         )));
     }
 
-    let orchestrator = Orchestrator::new(provider.as_ref(), RunConfig::default());
+    let config = RunConfig {
+        physical,
+        ..RunConfig::default()
+    };
+    let orchestrator = Orchestrator::new(provider.as_ref(), config);
     let summary = orchestrator
         .execute(test_plan, CancellationToken::new(), None)
         .await;
@@ -2646,6 +2686,83 @@ mod tests {
 
     /// A signed report verifies as authentic, and an unsigned one is reported
     /// as unsigned rather than as authentic.
+    #[tokio::test]
+    async fn an_operator_checklist_changes_the_verdict_and_names_its_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("reports");
+        let checklist = dir.path().join("inspection.json");
+        std::fs::write(
+            &checklist,
+            r#"{"inspected_by":"a technician","items":[
+                 {"area":"liquid_indicators","finding":"liquid_evidence"},
+                 {"area":"enclosure","finding":"intact"}]}"#,
+        )
+        .unwrap();
+
+        let cli = parse(&[
+            "devicelab",
+            "run",
+            "--simulate",
+            "healthy-laptop",
+            "--out",
+            out.to_str().unwrap(),
+            "--format",
+            "json",
+            "--inspection",
+            checklist.to_str().unwrap(),
+        ]);
+        assert_eq!(run(cli).await.unwrap(), 0);
+        let json_path = std::fs::read_dir(&out)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| path.extension().is_some_and(|ext| ext == "json"))
+            .unwrap();
+        let report = load_report(&json_path).unwrap();
+        let physical = report
+            .outcomes
+            .iter()
+            .find(|outcome| outcome.test_id == "physical.inspection")
+            .expect("the checklist test must run");
+        assert_eq!(physical.status, TestStatus::Fail);
+        // Every measurement in this outcome must be attributed to a person.
+        for measurement in &physical.measurements {
+            assert_eq!(measurement.source, "operator-entered", "{measurement:?}");
+        }
+        assert!(
+            physical
+                .notes
+                .iter()
+                .any(|note| note.contains("a technician")),
+            "{:?}",
+            physical.notes
+        );
+    }
+
+    #[tokio::test]
+    async fn a_malformed_checklist_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let bad = dir.path().join("bad.json");
+        std::fs::write(&bad, r#"{"items":[{"area":"chassis","finding":"intact"}]}"#).unwrap();
+        let cli = parse(&[
+            "devicelab",
+            "run",
+            "--simulate",
+            "healthy-laptop",
+            "--out",
+            dir.path().join("out").to_str().unwrap(),
+            "--format",
+            "json",
+            "--inspection",
+            bad.to_str().unwrap(),
+        ]);
+        let error = run(cli).await.expect_err("an unknown area must be refused");
+        assert!(
+            error.to_string().contains("physical inspection file"),
+            "{error}"
+        );
+    }
+
     #[tokio::test]
     async fn sign_report_then_verify_authenticates_it() {
         let dir = tempfile::tempdir().unwrap();

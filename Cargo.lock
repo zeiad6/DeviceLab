@@ -686,6 +686,7 @@ dependencies = [
  "devicelab-hal",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
 ]
 

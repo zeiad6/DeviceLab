@@ -58,7 +58,14 @@ listed as fixed unless a command or test in this repository exercised it.
 14. **Display tests are identification only.** No pixel, uniformity, flicker,
     touch or burn-in tests.
 15. **No camera, sensor, GNSS, cellular or port loopback tests.**
-16. **No physical inspection module.**
+16. **Physical inspection is recorded, not measured.** The
+    `physical.inspection` test reports what a technician entered via
+    `--inspection <file>`; it has no hardware access and reports
+    `NOT_AVAILABLE` when no checklist was supplied. It carries no reference
+    severity model: `liquid_evidence` and `missing` fail, `damaged` warns,
+    `intact` and `minor_wear` pass, and `uncertain` is inconclusive. Those
+    mappings are engineering defaults, not a calibrated pre-purchase standard,
+    and the area vocabulary is closed at 11 areas.
 17. **No pre-purchase identity/tamper comparison.** Identity is collected, but no
     manufacturer database or reference profile comparison exists.
 18. **No reference benchmark database content.** Tables exist; data does not.
